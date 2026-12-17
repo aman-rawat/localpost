@@ -412,7 +412,7 @@
     "test:watch": "vitest",
     "compile:e2e": "tsc -p tsconfig.e2e.json",
     "test:e2e": "npm run build && npm run compile:e2e && node out-e2e/tests/e2e/runTests.js",
-    "package": "npm run build && vsce package --no-dependencies"
+    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
