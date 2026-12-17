@@ -1,0 +1,17 @@
+.vscode/
+.vscode-test/
+src/
+webview/
+tests/
+docs/
+out/
+out-e2e/
+node_modules/
+.git/
+.gitignore
+tsconfig.json
+tsconfig.e2e.json
+esbuild.mjs
+vitest.config.ts
+*.vsix
+*.map

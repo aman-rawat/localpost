@@ -1,0 +1,434 @@
+{
+  "name": "localpost",
+  "displayName": "LocalPost API Client",
+  "description": "100% local-only Postman-style HTTP API client inside VS Code. No cloud accounts, no sync servers, no telemetry.",
+  "version": "0.1.0",
+  "publisher": "localpost",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Testing",
+    "Debuggers"
+  ],
+  "keywords": [
+    "api",
+    "rest",
+    "http",
+    "postman",
+    "curl",
+    "local",
+    "graphql"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "localpost",
+          "title": "LocalPost",
+          "icon": "media/localpost-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "localpost": [
+        {
+          "id": "localpost.collections",
+          "name": "Collections"
+        },
+        {
+          "id": "localpost.environments",
+          "name": "Environments"
+        },
+        {
+          "id": "localpost.history",
+          "name": "History"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "localpost.newRequest",
+        "title": "New Request",
+        "category": "LocalPost",
+        "icon": "$(add)"
+      },
+      {
+        "command": "localpost.newCollection",
+        "title": "New Collection",
+        "category": "LocalPost",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "localpost.newFolder",
+        "title": "New Folder",
+        "category": "LocalPost",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "localpost.newRequestInContainer",
+        "title": "New Request Here",
+        "category": "LocalPost",
+        "icon": "$(add)"
+      },
+      {
+        "command": "localpost.openRequest",
+        "title": "Open Request",
+        "category": "LocalPost"
+      },
+      {
+        "command": "localpost.renameItem",
+        "title": "Rename",
+        "category": "LocalPost",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "localpost.duplicateItem",
+        "title": "Duplicate",
+        "category": "LocalPost",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "localpost.deleteItem",
+        "title": "Delete",
+        "category": "LocalPost",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "localpost.copyAsCurl",
+        "title": "Copy as cURL",
+        "category": "LocalPost",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "localpost.importCurl",
+        "title": "Import cURL",
+        "category": "LocalPost",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "localpost.importPostman",
+        "title": "Import Postman JSON",
+        "category": "LocalPost",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "localpost.exportPostmanCollection",
+        "title": "Export as Postman v2.1 JSON",
+        "category": "LocalPost",
+        "icon": "$(export)"
+      },
+      {
+        "command": "localpost.runCollection",
+        "title": "Run Collection",
+        "category": "LocalPost",
+        "icon": "$(play)"
+      },
+      {
+        "command": "localpost.newEnvironment",
+        "title": "New Environment",
+        "category": "LocalPost",
+        "icon": "$(add)"
+      },
+      {
+        "command": "localpost.manageEnvironments",
+        "title": "Manage Environments",
+        "category": "LocalPost",
+        "icon": "$(symbol-variable)"
+      },
+      {
+        "command": "localpost.setActiveEnvironment",
+        "title": "Set Active Environment",
+        "category": "LocalPost",
+        "icon": "$(check)"
+      },
+      {
+        "command": "localpost.editEnvironment",
+        "title": "Edit Environment",
+        "category": "LocalPost",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "localpost.duplicateEnvironment",
+        "title": "Duplicate Environment",
+        "category": "LocalPost"
+      },
+      {
+        "command": "localpost.deleteEnvironment",
+        "title": "Delete Environment",
+        "category": "LocalPost",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "localpost.exportEnvironment",
+        "title": "Export Environment JSON",
+        "category": "LocalPost"
+      },
+      {
+        "command": "localpost.manageCookies",
+        "title": "Manage Cookies",
+        "category": "LocalPost",
+        "icon": "$(globe)"
+      },
+      {
+        "command": "localpost.clearHistory",
+        "title": "Clear History",
+        "category": "LocalPost",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "localpost.saveHistoryToCollection",
+        "title": "Save to Collection",
+        "category": "LocalPost",
+        "icon": "$(save)"
+      },
+      {
+        "command": "localpost.openStorageFolder",
+        "title": "Open Local Storage Folder",
+        "category": "LocalPost",
+        "icon": "$(folder)"
+      },
+      {
+        "command": "localpost.refreshAll",
+        "title": "Refresh",
+        "category": "LocalPost",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "localpost.newRequest",
+          "when": "view == localpost.collections",
+          "group": "navigation@1"
+        },
+        {
+          "command": "localpost.newCollection",
+          "when": "view == localpost.collections",
+          "group": "navigation@2"
+        },
+        {
+          "command": "localpost.importCurl",
+          "when": "view == localpost.collections",
+          "group": "navigation@3"
+        },
+        {
+          "command": "localpost.importPostman",
+          "when": "view == localpost.collections",
+          "group": "1_import@1"
+        },
+        {
+          "command": "localpost.manageCookies",
+          "when": "view == localpost.collections",
+          "group": "2_tools@1"
+        },
+        {
+          "command": "localpost.openStorageFolder",
+          "when": "view == localpost.collections",
+          "group": "2_tools@2"
+        },
+        {
+          "command": "localpost.refreshAll",
+          "when": "view == localpost.collections",
+          "group": "3_refresh@1"
+        },
+        {
+          "command": "localpost.newEnvironment",
+          "when": "view == localpost.environments",
+          "group": "navigation@1"
+        },
+        {
+          "command": "localpost.manageEnvironments",
+          "when": "view == localpost.environments",
+          "group": "navigation@2"
+        },
+        {
+          "command": "localpost.clearHistory",
+          "when": "view == localpost.history",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "localpost.runCollection",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder)",
+          "group": "inline@1"
+        },
+        {
+          "command": "localpost.newRequestInContainer",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder)",
+          "group": "inline@2"
+        },
+        {
+          "command": "localpost.newFolder",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder)",
+          "group": "1_create@1"
+        },
+        {
+          "command": "localpost.newRequestInContainer",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder)",
+          "group": "1_create@2"
+        },
+        {
+          "command": "localpost.runCollection",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder)",
+          "group": "2_run@1"
+        },
+        {
+          "command": "localpost.exportPostmanCollection",
+          "when": "view == localpost.collections && viewItem == collection",
+          "group": "2_run@2"
+        },
+        {
+          "command": "localpost.copyAsCurl",
+          "when": "view == localpost.collections && viewItem == request",
+          "group": "inline@1"
+        },
+        {
+          "command": "localpost.copyAsCurl",
+          "when": "view == localpost.collections && viewItem == request",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "localpost.renameItem",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder || viewItem == request)",
+          "group": "3_edit@1"
+        },
+        {
+          "command": "localpost.duplicateItem",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder || viewItem == request)",
+          "group": "3_edit@2"
+        },
+        {
+          "command": "localpost.deleteItem",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder || viewItem == request)",
+          "group": "4_danger@1"
+        },
+        {
+          "command": "localpost.setActiveEnvironment",
+          "when": "view == localpost.environments && viewItem == environment",
+          "group": "inline@1"
+        },
+        {
+          "command": "localpost.editEnvironment",
+          "when": "view == localpost.environments && (viewItem == environment || viewItem == activeEnvironment || viewItem == globals)",
+          "group": "inline@2"
+        },
+        {
+          "command": "localpost.duplicateEnvironment",
+          "when": "view == localpost.environments && (viewItem == environment || viewItem == activeEnvironment)",
+          "group": "2_edit@1"
+        },
+        {
+          "command": "localpost.exportEnvironment",
+          "when": "view == localpost.environments && (viewItem == environment || viewItem == activeEnvironment)",
+          "group": "2_edit@2"
+        },
+        {
+          "command": "localpost.deleteEnvironment",
+          "when": "view == localpost.environments && (viewItem == environment || viewItem == activeEnvironment)",
+          "group": "3_danger@1"
+        },
+        {
+          "command": "localpost.copyAsCurl",
+          "when": "view == localpost.history && viewItem == historyItem",
+          "group": "inline@1"
+        },
+        {
+          "command": "localpost.saveHistoryToCollection",
+          "when": "view == localpost.history && viewItem == historyItem",
+          "group": "inline@2"
+        },
+        {
+          "command": "localpost.copyAsCurl",
+          "when": "view == localpost.history && viewItem == historyItem",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "localpost.saveHistoryToCollection",
+          "when": "view == localpost.history && viewItem == historyItem",
+          "group": "1_actions@2"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "LocalPost",
+      "properties": {
+        "localpost.storageMode": {
+          "type": "string",
+          "enum": [
+            "workspace",
+            "global"
+          ],
+          "default": "workspace",
+          "description": "Where LocalPost stores local collections and environments. 'workspace' uses <workspace>/.localpost when a folder is open; 'global' always uses VS Code globalStorage."
+        },
+        "localpost.historyLimit": {
+          "type": "number",
+          "default": 200,
+          "minimum": 10,
+          "maximum": 2000,
+          "description": "Maximum number of local request history entries retained."
+        },
+        "localpost.enableScripts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow execution of pre-request and post-response test scripts."
+        },
+        "localpost.scriptTimeoutMs": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 100,
+          "maximum": 30000,
+          "description": "Maximum execution time in milliseconds for a single pre-request or test script."
+        },
+        "localpost.defaultTimeoutMs": {
+          "type": "number",
+          "default": 30000,
+          "minimum": 1000,
+          "maximum": 300000,
+          "description": "Default HTTP request timeout in milliseconds."
+        },
+        "localpost.maxResponseSizeMb": {
+          "type": "number",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Maximum response body size in megabytes."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build:ext": "node esbuild.mjs",
+    "build:webview": "vite build --config webview/vite.config.ts",
+    "build": "npm run build:ext && npm run build:webview",
+    "typecheck": "tsc --noEmit && tsc -p webview/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "compile:e2e": "tsc -p tsconfig.e2e.json",
+    "test:e2e": "npm run build && npm run compile:e2e && node out-e2e/tests/e2e/runTests.js",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@types/vscode": "^1.85.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "@vscode/test-electron": "^2.4.1",
+    "@vscode/vsce": "^3.2.1",
+    "esbuild": "^0.24.2",
+    "mocha": "^10.8.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6",
+    "vitest": "^2.1.8"
+  }
+}
