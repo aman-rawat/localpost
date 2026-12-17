@@ -1,0 +1,101 @@
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import * as http from 'http';
+import * as fs from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
+import { LocalRepository, MemorySecretStore } from '../../src/core/storage/localRepository';
+import { runCollection } from '../../src/core/runner/collectionRunner';
+import { createDefaultRequest } from '../../src/shared/types';
+
+describe('collectionRunner', () => {
+  let server: http.Server;
+  let baseUrl: string;
+  let tmpDir: string;
+
+  beforeAll(async () => {
+    tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'localpost-runner-'));
+    server = http.createServer((req, res) => {
+      if (req.url === '/login') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ token: 'chain-token-99' }));
+        return;
+      }
+      if (req.url === '/me') {
+        const auth = req.headers.authorization;
+        if (auth === 'Bearer chain-token-99') {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ user: 'aman' }));
+        } else {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'unauthorized' }));
+        }
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => {
+        const addr = server.address();
+        if (!addr || typeof addr === 'string') throw new Error('Expected address');
+        baseUrl = `http://127.0.0.1:${addr.port}`;
+        resolve();
+      });
+    });
+  });
+
+  afterAll(async () => {
+    await Promise.all([
+      new Promise<void>((r) => server.close(() => r())),
+      fs.rm(tmpDir, { recursive: true, force: true }),
+    ]);
+  });
+
+  it('executes requests sequentially and propagates environment variables set by scripts', async () => {
+    const repo = new LocalRepository(tmpDir, new MemorySecretStore());
+    await repo.init();
+
+    const env = await repo.createEnvironment('Local');
+    env.variables = [{ id: 'e1', key: 'baseUrl', value: baseUrl, enabled: true }];
+    await repo.saveEnvironment(env);
+    await repo.setActiveEnvironmentId(env.id);
+
+    const col = await repo.createCollection('Auth Flow');
+    const loginReq = createDefaultRequest('req-login', 'Login');
+    loginReq.url = '{{baseUrl}}/login';
+    loginReq.testScript = `
+      pm.test('got token', () => {
+        const data = pm.response.json();
+        pm.expect(data.token).to.equal('chain-token-99');
+        pm.environment.set('authToken', data.token);
+      });
+    `;
+
+    const meReq = createDefaultRequest('req-me', 'Get Profile');
+    meReq.url = '{{baseUrl}}/me';
+    meReq.auth = { type: 'bearer', bearer: { token: '{{authToken}}' } };
+    meReq.testScript = `
+      pm.test('authenticated profile', () => {
+        pm.expect(pm.response.code).to.equal(200);
+        pm.expect(pm.response.json().user).to.equal('aman');
+      });
+    `;
+
+    await repo.saveRequestToCollection(col.id, loginReq);
+    await repo.saveRequestToCollection(col.id, meReq);
+
+    const summary = await runCollection({
+      repository: repo,
+      collectionId: col.id,
+      enableScripts: true,
+    });
+
+    expect(summary.totalRequests).toBe(2);
+    expect(summary.completedRequests).toBe(2);
+    expect(summary.failedRequests).toBe(0);
+    expect(summary.totalTests).toBe(2);
+    expect(summary.passedTests).toBe(2);
+    expect(summary.failedTests).toBe(0);
+  });
+});
