@@ -42,8 +42,8 @@ describe('LocalPost VS Code Extension E2E', () => {
       });
     });
 
-    const ext = vscode.extensions.getExtension<LocalPostExtensionApi>('localpost.localpost');
-    assert.ok(ext, 'Expected extension localpost.localpost to be installed');
+    const ext = vscode.extensions.getExtension<LocalPostExtensionApi>('amanrwt99.localpost');
+    assert.ok(ext, 'Expected extension amanrwt99.localpost to be installed');
     api = await ext.activate();
     assert.ok(api, 'Expected extension to return API');
   });

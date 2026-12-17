@@ -3,7 +3,7 @@
   "displayName": "LocalPost API Client",
   "description": "100% local-only Postman-style HTTP API client inside VS Code. No cloud accounts, no sync servers, no telemetry.",
   "version": "0.1.0",
-  "publisher": "localpost",
+  "publisher": "amanrwt99",
   "icon": "media/icon.png",
   "license": "MIT",
   "engines": {
