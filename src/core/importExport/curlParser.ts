@@ -283,8 +283,7 @@ export function parseCurlCommand(
       i = nextIdx;
       const isBinaryFile =
         (tok === '--data-binary' || tok === '-d' || tok === '--data') &&
-        val.startsWith('@') &&
-        tok !== '--data-raw';
+        val.startsWith('@');
       if (isBinaryFile) {
         dataParts.push({ value: '', urlencoded: false, binaryFile: val.slice(1) });
       } else {
