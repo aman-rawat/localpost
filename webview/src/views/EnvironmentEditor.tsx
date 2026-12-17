@@ -14,13 +14,21 @@ export const EnvironmentEditor: React.FC = () => {
 
   const [draftName, setDraftName] = React.useState('');
   const [draftVars, setDraftVars] = React.useState<VariableItem[]>([]);
+  const [isDirty, setIsDirty] = React.useState(false);
+  const [initialized, setInitialized] = React.useState(false);
   const [revealedSecrets, setRevealedSecrets] = React.useState<Record<string, boolean>>({});
   const [newEnvName, setNewEnvName] = React.useState('');
   const [toast, setToast] = React.useState<{ level: 'info' | 'error'; message: string } | null>(null);
 
+  const isDirtyRef = React.useRef(false);
+  isDirtyRef.current = isDirty;
+  const initializedRef = React.useRef(false);
+  initializedRef.current = initialized;
+
   const loadSelection = React.useCallback(
     (id: string | 'globals', envs: Environment[], globs: VariableItem[]) => {
       setSelectedId(id);
+      setIsDirty(false);
       if (id === 'globals') {
         setDraftName('Globals');
         setDraftVars(globs.map((v) => ({ ...v })));
@@ -45,7 +53,11 @@ export const EnvironmentEditor: React.FC = () => {
         setEnvironments(msg.environments);
         setGlobals(msg.globals);
         setActiveEnvironmentId(msg.activeEnvironmentId);
-        loadSelection(msg.selectedId, msg.environments, msg.globals);
+        // Preserve user's unsaved draft when a background broadcastSyncState fires
+        if (!initializedRef.current || !isDirtyRef.current) {
+          setInitialized(true);
+          loadSelection(msg.selectedId, msg.environments, msg.globals);
+        }
       } else if (msg.type === 'toast') {
         setToast({ level: msg.level, message: msg.message });
         window.setTimeout(() => {
@@ -59,6 +71,7 @@ export const EnvironmentEditor: React.FC = () => {
 
   const handleSave = (): void => {
     const cleaned = draftVars.filter((v) => v.key.trim().length > 0 || v.value.length > 0);
+    setIsDirty(false);
     if (selectedId === 'globals') {
       postToHost({ type: 'saveGlobals', variables: cleaned });
     } else {
@@ -78,15 +91,18 @@ export const EnvironmentEditor: React.FC = () => {
   const handleCreateEnv = (e: React.FormEvent): void => {
     e.preventDefault();
     if (!newEnvName.trim()) return;
+    setIsDirty(false);
     postToHost({ type: 'createEnvironment', name: newEnvName.trim() });
     setNewEnvName('');
   };
 
   const updateVar = (idx: number, patch: Partial<VariableItem>): void => {
+    setIsDirty(true);
     setDraftVars((prev) => prev.map((v, i) => (i === idx ? { ...v, ...patch } : v)));
   };
 
   const addVar = (): void => {
+    setIsDirty(true);
     setDraftVars((prev) => [
       ...prev,
       { id: makeVarId(), key: '', value: '', enabled: true, secret: false, description: '' },
@@ -94,6 +110,7 @@ export const EnvironmentEditor: React.FC = () => {
   };
 
   const removeVar = (idx: number): void => {
+    setIsDirty(true);
     setDraftVars((prev) => prev.filter((_, i) => i !== idx));
   };
 
@@ -173,7 +190,10 @@ export const EnvironmentEditor: React.FC = () => {
               <input
                 type="text"
                 value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
+                onChange={(e) => {
+                  setIsDirty(true);
+                  setDraftName(e.target.value);
+                }}
                 style={{ fontWeight: 600, fontSize: 14, minWidth: 220 }}
               />
             )}
@@ -204,7 +224,7 @@ export const EnvironmentEditor: React.FC = () => {
                 </>
               )}
               <button type="button" className="primary" onClick={handleSave}>
-                Save Changes
+                {isDirty ? '• Save Changes' : 'Save Changes'}
               </button>
             </div>
           </div>

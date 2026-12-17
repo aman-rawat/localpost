@@ -10,6 +10,7 @@ export const CollectionRunnerView: React.FC = () => {
   const [activeEnvironmentId, setActiveEnvironmentId] = React.useState<string | null>(null);
   const [delayMs, setDelayMs] = React.useState(0);
   const [running, setRunning] = React.useState(false);
+  const [runnerError, setRunnerError] = React.useState<string | null>(null);
   const [summary, setSummary] = React.useState<CollectionRunSummary | null>(null);
 
   React.useEffect(() => {
@@ -21,10 +22,15 @@ export const CollectionRunnerView: React.FC = () => {
         setEnvironments(msg.environments);
         setActiveEnvironmentId(msg.activeEnvironmentId);
       } else if (msg.type === 'runnerProgress') {
+        setRunnerError(null);
         setSummary(msg.summary);
         setRunning(!msg.summary.finishedAt);
       } else if (msg.type === 'runnerComplete') {
+        setRunnerError(null);
         setSummary(msg.summary);
+        setRunning(false);
+      } else if (msg.type === 'runnerError') {
+        setRunnerError(msg.error);
         setRunning(false);
       }
     });
@@ -97,6 +103,11 @@ export const CollectionRunnerView: React.FC = () => {
       </div>
 
       <div className="lp-tab-panel">
+        {runnerError && (
+          <div className="lp-banner error">
+            <span>Collection run failed: {runnerError}</span>
+          </div>
+        )}
         {!summary ? (
           <div className="lp-empty">
             <div>Click <strong>Run Collection</strong> to execute all requests sequentially.</div>

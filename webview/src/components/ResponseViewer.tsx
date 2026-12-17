@@ -30,6 +30,25 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({
   const [search, setSearch] = React.useState('');
   const [showSentHeaders, setShowSentHeaders] = React.useState(false);
 
+  const isJson = Boolean(
+    response &&
+      (response.contentType.toLowerCase().includes('json') ||
+        looksLikeJson(response.bodyText)),
+  );
+
+  const prettyText = React.useMemo(() => {
+    if (!response) return '';
+    if (response.isBinary || response.isLargeBody) return response.bodyText;
+    if (isJson) {
+      try {
+        return JSON.stringify(JSON.parse(response.bodyText), null, 2);
+      } catch {
+        return response.bodyText;
+      }
+    }
+    return response.bodyText;
+  }, [response, isJson]);
+
   if (loading) {
     return (
       <div className="lp-empty">
@@ -80,23 +99,8 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({
           ? 'status-4xx'
           : 'status-5xx';
 
-  const isJson =
-    response.contentType.toLowerCase().includes('json') ||
-    looksLikeJson(response.bodyText);
   const isImage = response.contentType.toLowerCase().startsWith('image/');
   const isHtml = response.contentType.toLowerCase().includes('html');
-
-  const prettyText = React.useMemo(() => {
-    if (response.isBinary || response.isLargeBody) return response.bodyText;
-    if (isJson) {
-      try {
-        return JSON.stringify(JSON.parse(response.bodyText), null, 2);
-      } catch {
-        return response.bodyText;
-      }
-    }
-    return response.bodyText;
-  }, [response.bodyText, response.isBinary, response.isLargeBody, isJson]);
 
   const passedTests = response.testResults.filter((t) => t.passed).length;
   const failedTests = response.testResults.length - passedTests;

@@ -8,7 +8,7 @@ import {
 } from '../../shared/types';
 import { LocalRepository } from '../storage/localRepository';
 import { CookieJar } from '../http/cookieJar';
-import { executeHttpRequest, resolveEffectiveAuth } from '../http/httpClient';
+import { executeHttpRequest, HttpClientError, resolveEffectiveAuth } from '../http/httpClient';
 import { resolveAuthVariables, resolveRequestVariables, VariableScopes } from '../variables/resolver';
 import { runScript } from '../scripts/scriptRunner';
 
@@ -66,8 +66,12 @@ export async function executeRequestPipeline(
     Object.assign(localVars, preRes.localUpdates);
 
     if (preRes.error) {
-      scriptError = `Pre-request script error: ${preRes.error}`;
-    } else if (
+      throw new HttpClientError(
+        `Pre-request script failed: ${preRes.error}`,
+        'PRE_REQUEST_SCRIPT_ERROR',
+      );
+    }
+    if (
       Object.keys(preRes.environmentUpdates).length > 0 ||
       Object.keys(preRes.globalUpdates).length > 0
     ) {

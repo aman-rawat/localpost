@@ -98,4 +98,25 @@ describe('collectionRunner', () => {
     expect(summary.passedTests).toBe(2);
     expect(summary.failedTests).toBe(0);
   });
+
+  it('aborts request before hitting the network when pre-request script throws', async () => {
+    const repo = new LocalRepository(tmpDir, new MemorySecretStore());
+    await repo.init();
+
+    const col = await repo.createCollection('PreScript Fail Flow');
+    const req = createDefaultRequest('req-bad-pre', 'Broken Setup');
+    req.url = `${baseUrl}/login`;
+    req.preRequestScript = `throw new Error('missing signing key');`;
+    await repo.saveRequestToCollection(col.id, req);
+
+    const summary = await runCollection({
+      repository: repo,
+      collectionId: col.id,
+      enableScripts: true,
+    });
+
+    expect(summary.failedRequests).toBe(1);
+    expect(summary.results[0].statusCode).toBeUndefined();
+    expect(summary.results[0].error).toContain('missing signing key');
+  });
 });

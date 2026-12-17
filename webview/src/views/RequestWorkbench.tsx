@@ -228,6 +228,15 @@ export const RequestWorkbench: React.FC = () => {
   const handleSend = React.useCallback(() => {
     const current = requestRef.current;
     if (!current || sending) return;
+    if (/^\s*curl(?:\s|$)/i.test(current.url)) {
+      setPreviousBeforeCurl(structuredClone(current));
+      postToHost({
+        type: 'parseCurl',
+        curlText: current.url,
+        currentRequest: current,
+      });
+      return;
+    }
     postToHost({ type: 'sendRequest', request: current });
   }, [sending]);
 
@@ -372,12 +381,14 @@ export const RequestWorkbench: React.FC = () => {
           {/* Active Environment Selector */}
           <select
             value={activeEnvironmentId ?? ''}
-            onChange={(e) =>
+            onChange={(e) => {
+              const nextId = e.target.value || null;
+              setActiveEnvironmentId(nextId);
               postToHost({
                 type: 'setActiveEnvironment',
-                environmentId: e.target.value || null,
-              })
-            }
+                environmentId: nextId,
+              });
+            }}
             title="Active local environment"
             style={{ maxWidth: 160 }}
           >

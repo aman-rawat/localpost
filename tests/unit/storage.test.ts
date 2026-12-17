@@ -184,4 +184,27 @@ describe('LocalRepository', () => {
     await repo.deleteEnvironment(env.id);
     expect(await repo.getActiveEnvironmentId()).toBeNull();
   });
+
+  it('serializes concurrent applyVariableMutations without losing updates', async () => {
+    const env = await repo.createEnvironment('Concurrent');
+    await repo.setActiveEnvironmentId(env.id);
+
+    await Promise.all(
+      Array.from({ length: 10 }, (_, idx) =>
+        repo.applyVariableMutations({
+          environmentUpdates: { [`envKey${idx}`]: `val${idx}` },
+          globalUpdates: { [`globKey${idx}`]: `gval${idx}` },
+        }),
+      ),
+    );
+
+    const loadedEnv = await repo.getEnvironment(env.id);
+    const loadedGlobals = await repo.getGlobals();
+    expect(loadedEnv?.variables).toHaveLength(10);
+    expect(loadedGlobals).toHaveLength(10);
+    for (let i = 0; i < 10; i++) {
+      expect(loadedEnv?.variables.find((v) => v.key === `envKey${i}`)?.value).toBe(`val${i}`);
+      expect(loadedGlobals.find((v) => v.key === `globKey${i}`)?.value).toBe(`gval${i}`);
+    }
+  });
 });

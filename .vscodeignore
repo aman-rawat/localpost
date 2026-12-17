@@ -14,4 +14,4 @@ tsconfig.e2e.json
 esbuild.mjs
 vitest.config.ts
 *.vsix
-*.map
+**/*.map

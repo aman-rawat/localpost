@@ -388,6 +388,10 @@ export type HostToWebviewMessage =
   | {
       type: 'runnerComplete';
       summary: CollectionRunSummary;
+    }
+  | {
+      type: 'runnerError';
+      error: string;
     };
 
 export type WebviewToHostMessage =

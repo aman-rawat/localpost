@@ -718,19 +718,80 @@ export class LocalRepository {
     globalUpdates: Record<string, string | null>;
   }): Promise<void> {
     const envEntries = Object.entries(mutations.environmentUpdates);
+    let envChanged = false;
+
     if (envEntries.length > 0) {
-      const activeEnv = await this.getActiveEnvironment();
-      if (activeEnv) {
-        for (const [key, val] of envEntries) {
+      const activeId = await this.getActiveEnvironmentId();
+      if (activeId) {
+        const filePath = this.environmentPath(activeId);
+        await this.queue.enqueue(filePath, async () => {
+          const res = await readJsonSafe<Environment | null>(filePath, null);
+          if (!res.data) return;
+          const activeEnv = res.data;
+          activeEnv.variables = await this.hydrateVariables(activeId, activeEnv.variables ?? []);
+
+          const prevSecretIds = new Set(
+            activeEnv.variables.filter((v) => v.secret).map((v) => v.id),
+          );
+
+          for (const [key, val] of envEntries) {
+            if (val === null) {
+              activeEnv.variables = activeEnv.variables.filter((v) => v.key !== key);
+            } else {
+              const existing = activeEnv.variables.find((v) => v.key === key);
+              if (existing) {
+                existing.value = val;
+                existing.enabled = true;
+              } else {
+                activeEnv.variables.push({
+                  id: crypto.randomUUID(),
+                  key,
+                  value: val,
+                  enabled: true,
+                });
+              }
+            }
+          }
+
+          const nextSecretIds = new Set(
+            activeEnv.variables.filter((v) => v.secret).map((v) => v.id),
+          );
+          for (const removedId of prevSecretIds) {
+            if (!nextSecretIds.has(removedId)) {
+              await this.secrets.delete(this.secretKey(activeId, removedId));
+            }
+          }
+
+          const sanitizedVars = await this.extractSecrets(activeId, activeEnv.variables);
+          await writeJsonAtomic(filePath, {
+            ...activeEnv,
+            variables: sanitizedVars,
+            updatedAt: new Date().toISOString(),
+          });
+          envChanged = true;
+        });
+      }
+    }
+
+    const globalEntries = Object.entries(mutations.globalUpdates);
+    if (globalEntries.length > 0) {
+      const filePath = this.globalsPath();
+      await this.queue.enqueue(filePath, async () => {
+        const rawGlobals = await this.readSafe<VariableItem[]>(filePath, []);
+        const globals = await this.hydrateVariables('globals', rawGlobals);
+        const prevSecretIds = new Set(globals.filter((v) => v.secret).map((v) => v.id));
+
+        for (const [key, val] of globalEntries) {
           if (val === null) {
-            activeEnv.variables = activeEnv.variables.filter((v) => v.key !== key);
+            const idx = globals.findIndex((v) => v.key === key);
+            if (idx !== -1) globals.splice(idx, 1);
           } else {
-            const existing = activeEnv.variables.find((v) => v.key === key);
+            const existing = globals.find((v) => v.key === key);
             if (existing) {
               existing.value = val;
               existing.enabled = true;
             } else {
-              activeEnv.variables.push({
+              globals.push({
                 id: crypto.randomUUID(),
                 key,
                 value: val,
@@ -739,33 +800,22 @@ export class LocalRepository {
             }
           }
         }
-        await this.saveEnvironment(activeEnv);
-      }
-    }
 
-    const globalEntries = Object.entries(mutations.globalUpdates);
-    if (globalEntries.length > 0) {
-      const globals = await this.getGlobals();
-      for (const [key, val] of globalEntries) {
-        if (val === null) {
-          const idx = globals.findIndex((v) => v.key === key);
-          if (idx !== -1) globals.splice(idx, 1);
-        } else {
-          const existing = globals.find((v) => v.key === key);
-          if (existing) {
-            existing.value = val;
-            existing.enabled = true;
-          } else {
-            globals.push({
-              id: crypto.randomUUID(),
-              key,
-              value: val,
-              enabled: true,
-            });
+        const nextSecretIds = new Set(globals.filter((v) => v.secret).map((v) => v.id));
+        for (const removedId of prevSecretIds) {
+          if (!nextSecretIds.has(removedId)) {
+            await this.secrets.delete(this.secretKey('globals', removedId));
           }
         }
-      }
-      await this.saveGlobals(globals);
+
+        const sanitized = await this.extractSecrets('globals', globals);
+        await writeJsonAtomic(filePath, sanitized);
+        envChanged = true;
+      });
+    }
+
+    if (envChanged) {
+      this.emit('environments');
     }
   }
 

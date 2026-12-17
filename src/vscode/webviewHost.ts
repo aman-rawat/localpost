@@ -33,6 +33,7 @@ export class WebviewPanelManager implements vscode.Disposable {
   private environmentSelectedId: string | 'globals' = 'globals';
   private cookiesPanel?: vscode.WebviewPanel;
   private runnerPanels = new Map<string, { panel: vscode.WebviewPanel; abortController?: AbortController }>();
+  private readonly approvedFilePaths = new Set<string>();
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -290,10 +291,12 @@ export class WebviewPanelManager implements vscode.Disposable {
           });
           this.post(panel, { type: 'runnerComplete', summary });
         } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          this.post(panel, { type: 'runnerError', error: message });
           this.post(panel, {
             type: 'toast',
             level: 'error',
-            message: err instanceof Error ? err.message : String(err),
+            message,
           });
         } finally {
           if (state.abortController === ac) {
@@ -411,6 +414,7 @@ export class WebviewPanelManager implements vscode.Disposable {
       const colVars = await this.getCollectionVariables(entry.context.collectionId);
 
       try {
+        this.assertApprovedLocalFiles(msg.request);
         const response = await executeRequestPipeline({
           repository: this.repository,
           request: msg.request,
@@ -423,8 +427,10 @@ export class WebviewPanelManager implements vscode.Disposable {
           maxResponseSizeBytes: cfg.maxResponseSizeBytes,
           recordHistory: true,
         });
+        if (entry.abortController !== ac) return;
         this.post(entry.panel, { type: 'requestResponse', response });
       } catch (err: unknown) {
+        if (entry.abortController !== ac) return;
         if (ac.signal.aborted || (err instanceof HttpClientError && err.code === 'ABORTED')) {
           this.post(entry.panel, { type: 'requestCancelled' });
         } else if (err instanceof HttpClientError) {
@@ -618,11 +624,13 @@ export class WebviewPanelManager implements vscode.Disposable {
         openLabel: 'Select File',
       });
       if (picked && picked[0]) {
+        const resolvedPath = path.resolve(picked[0].fsPath);
+        this.approvedFilePaths.add(resolvedPath);
         this.post(entry.panel, {
           type: 'filePicked',
           target: msg.target,
           rowId: msg.rowId,
-          filePath: picked[0].fsPath,
+          filePath: resolvedPath,
         });
       }
       return;
@@ -674,6 +682,42 @@ export class WebviewPanelManager implements vscode.Disposable {
       activeEnvironmentId,
       selectedId,
     });
+  }
+
+  private assertApprovedLocalFiles(request: ApiRequest): void {
+    const checkPath = (filePath: string, unverified?: boolean): void => {
+      if (unverified) {
+        throw new HttpClientError(
+          `File "${filePath}" was imported and must be re-selected using the file picker before sending.`,
+          'UNVERIFIED_FILE',
+        );
+      }
+      const resolved = path.resolve(filePath);
+      if (this.approvedFilePaths.has(resolved)) return;
+
+      const workspaceFolders = vscode.workspace.workspaceFolders ?? [];
+      const inWorkspace = workspaceFolders.some((folder) => {
+        const root = path.resolve(folder.uri.fsPath);
+        const rel = path.relative(root, resolved);
+        return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+      });
+      if (!inWorkspace) {
+        throw new HttpClientError(
+          `File "${filePath}" is outside the open workspace. Please select it with the file picker before sending.`,
+          'UNAPPROVED_FILE',
+        );
+      }
+    };
+
+    if (request.body.mode === 'binary' && request.body.binaryFilePath) {
+      checkPath(request.body.binaryFilePath, request.body.binaryUnverifiedFile);
+    } else if (request.body.mode === 'formdata') {
+      for (const item of request.body.formdata) {
+        if (item.enabled && item.fieldType === 'file' && item.filePath) {
+          checkPath(item.filePath, item.unverifiedFile);
+        }
+      }
+    }
   }
 
   private async getCollectionVariables(collectionId?: string): Promise<VariableItem[]> {
