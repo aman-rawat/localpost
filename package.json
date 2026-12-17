@@ -4,6 +4,7 @@
   "description": "100% local-only Postman-style HTTP API client inside VS Code. No cloud accounts, no sync servers, no telemetry.",
   "version": "0.1.0",
   "publisher": "localpost",
+  "icon": "media/icon.png",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
