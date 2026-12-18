@@ -1,151 +1,166 @@
+<div align="center">
+
 # LocalPost API Client
 
-LocalPost is a local-only Postman-style HTTP API client for VS Code. It keeps collections, environments, cookies, and history on your machine and makes no network requests other than the HTTP calls you send.
+**A fast, 100% local-only Postman-style HTTP API client built natively for VS Code.**
 
-- **No cloud accounts or sync servers.** Your data stays in `.localpost/` inside your workspace or in VS Code `globalStorage`.
-- **No telemetry or remote assets.** Webviews run under a strict Content Security Policy with zero external fonts or CDNs.
-- **Native VS Code sidebar.** Collections, Environments, and History use native VS Code TreeViews; open requests run as multi-tab editor panels matched to your VS Code theme.
+No accounts. No cloud sync. No telemetry. Your collections, environments, and secrets never leave your machine.
 
-## Install
+![Local Only](https://img.shields.io/badge/storage-100%25%20local-4ec9b0?style=flat-square)
+![Zero Telemetry](https://img.shields.io/badge/telemetry-none-3794ff?style=flat-square)
+![VS Code](https://img.shields.io/badge/VS%20Code-1.85%2B-007acc?style=flat-square)
+![License](https://img.shields.io/badge/license-MIT-f59e0b?style=flat-square)
 
-### From the VS Code Marketplace
+</div>
 
-Search for **LocalPost API Client** (`amanrwt99.localpost`) in the VS Code Extensions view (`Cmd/Ctrl+Shift+X`), or run:
+---
 
-```bash
-code --install-extension amanrwt99.localpost
-```
+## Why LocalPost?
 
-### From a local `.vsix`
+Most API clients push you toward cloud accounts, workspace limits, or bloated Electron windows. LocalPost lives right inside VS Code with native Activity Bar TreeViews and multi-tab editor panels that match your VS Code theme automatically.
 
-```bash
-npm install
-npm run package
-code --install-extension localpost-0.1.0.vsix
-```
+| Feature | How LocalPost handles it |
+| --- | --- |
+| **Storage** | Plain, git-friendly JSON files in `.localpost/` (or VS Code `globalStorage`). Zero servers. |
+| **Secrets** | Variables marked **Secret** are stored in your OS Keychain via VS Code `SecretStorage`, never written to plaintext JSON. |
+| **cURL workflow** | Paste any `curl` command directly into the URL bar to auto-populate every field. Copy cURL from any request or history item in one click. |
+| **Environments** | Named local environments + Globals with `{{variable}}` interpolation, live inline preview, and dynamic tokens. |
+| **Postman compatible** | Import and export Postman Collection v2.1 and Environment JSON, plus `pm.test` / `pm.expect` scripts. |
 
-## Quick start
+---
+
+## Quick Start
 
 1. Click the **LocalPost** icon in the VS Code Activity Bar.
-2. Click **+** (New Request) in the Collections header, or run `LocalPost: New Request` from the Command Palette.
-3. Enter a URL or paste a full `curl` command directly into the URL box to fill in method, headers, auth, query params, and body automatically.
-4. Press `Cmd/Ctrl+Enter` to send, `Cmd/Ctrl+S` to save into a collection, or click **Copy cURL** to copy the request back out.
+2. Click **+** (**New Request**) in the Collections header, or run `LocalPost: New Request` from the Command Palette.
+3. Type a URL (like `{{baseUrl}}/users`) or **paste a `curl` command straight into the URL bar**.
+4. Press <kbd>Cmd</kbd>+<kbd>Enter</kbd> (macOS) or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (Windows/Linux) to send.
 
-## Features
+---
 
-### Environment variables and globals
+## Highlights
 
-- Create named local environments (for example `Local`, `Staging`, `Prod`) alongside `Globals` in the Environments view or via `LocalPost: Manage Environments`.
-- Switch the active environment from the sidebar or directly from the request top bar.
-- Use `{{varName}}` across URLs, query params, path params, headers, auth fields, and bodies. Scope precedence is `local (script) > active environment > collection > globals`.
-- Built-in dynamic tokens evaluate on each send: `{{$guid}}`, `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, and `{{$randomName}}`.
-- Mark any variable as **Secret** to store its value in your OS Keychain via VS Code `SecretStorage`. On disk, `.localpost/environments/<id>.json` stores `""` for secret values, and environment exports strip secrets unless you explicitly opt in.
+### Paste cURL straight into the URL bar
 
-### Paste cURL into the URL bar
+Copy a request from Chrome DevTools (**Copy as cURL**) or a terminal and paste it directly into the URL box. LocalPost parses it on the spot and fills in:
 
-- Paste any `curl` command directly into the URL input box (including multiline Chrome DevTools "Copy as cURL" commands with `\` continuations, `$'...'` ANSI-C quoting, `-H`, `-b`/`--cookie`, `-d`/`--data-raw`/`--data-urlencode`, `-F`, `-u`, `-X`, `-G`, `-k`, `-L`, `--json`, and `--compressed`).
-- LocalPost parses the command and fills in method, URL, query params, path params, headers, auth, body, and request settings, with a one-click **Undo** banner.
-- Imported local file paths (`-F file=@...` or `--data-binary @...`) are marked unverified and blocked from upload until you confirm them with VS Code's file picker.
+- HTTP method (`-X`, `-G`, `-I`, or inferred `POST` when sending data)
+- URL, query parameters, and `:path` parameters
+- Headers (`-H`), cookies (`-b` / `--cookie`), user-agent (`-A`), and referer (`-e`)
+- Auth (`-u` Basic Auth, `Authorization: Bearer ...`, `Authorization: Basic ...`)
+- Body (`-d`, `--data-raw`, `--data-urlencode`, `-F` form-data, `--json`, `--data-binary`)
+- Settings (`-k` insecure SSL, `-L` follow redirects, `-m` timeout)
 
-### Copy cURL and code snippets from any request
+Changed your mind? Click **Undo** in the inline banner to restore your previous request immediately.
 
-- Click **Copy cURL** in the request workbench toolbar to copy the current request immediately.
-- Right-click any saved request in **Collections** or any entry in **History** and choose **Copy as cURL**.
-- Open **Code** in the workbench toolbar for `cURL`, JavaScript `fetch`, Node `axios`, and Python `requests`, with a checkbox to switch between resolved environment values and raw `{{variables}}`.
+### Copy cURL and code snippets from anywhere
 
-### Request workbench and response viewer
+- Click **Copy cURL** in the workbench toolbar for one-click copy.
+- Right-click any saved request in **Collections** or any entry in **History** and pick **Copy as cURL**.
+- Click **&lt;/&gt; Code** to generate **cURL**, **JavaScript (`fetch`)**, **Node (`axios`)**, or **Python (`requests`)**, with a toggle to switch between resolved environment values and raw `{{variables}}`.
 
-- Methods: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`.
-- Bidirectional sync between URL query strings, `:path` parameters, and the **Params** table.
-- Auth: `No Auth`, `Inherit auth from parent` (folder or collection), `Bearer Token`, `Basic Auth`, and `API Key` (header or query).
-- Bodies: `none`, `raw` (`JSON` with Beautify and validation, `Text`, `XML`, `HTML`, `JavaScript`), `x-www-form-urlencoded`, `form-data` (text and local files), `binary`, and `GraphQL` (query + JSON variables).
-- Response viewer: Pretty syntax-highlighted JSON, Raw, sandboxed HTML Preview (`<iframe sandbox="">`), image preview, line filter, response and sent headers, parsed `Set-Cookie` headers, test results, script console, timing breakdown, Copy Body, and Save Response to File.
-- HTTP safety: `http:` and `https:` schemes only, manual redirect handling that strips `Authorization` and manual `Cookie` headers on cross-origin hops, gzip/deflate/brotli decompression, per-request timeout, SSL verification toggle for local self-signed servers, and in-flight Cancel.
+### Environment variables, Globals, and OS Keychain secrets
 
-### Pre-request and test scripts
+Switch environments from the sidebar or directly from the request top bar. Hover or inspect resolved values live right under the URL bar or in the **Vars** popover.
 
-Write JavaScript in the **Pre-request** and **Tests** tabs using Postman-style APIs:
+- **Scope precedence:** `Script local > Active Environment > Collection > Globals`
+- **Built-in dynamic variables:** `{{$guid}}`, `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomName}}`
+- **Secret isolation:** Check **Secret** on any variable to mask it in the UI and store its value in your OS Keychain via VS Code `SecretStorage` (`""` on disk).
 
-- `pm.test(name, fn)` and `pm.expect(value)` (`.to.equal`, `.to.eql`, `.to.include`, `.to.have.property`, `.to.have.lengthOf`, `.to.be.above`, `.to.be.below`, `.to.be.true/false/null/undefined/ok`, `.to.be.an`, `.to.match`, `.to.be.oneOf`, plus `.not`)
-- `pm.response.code`, `pm.response.status`, `pm.response.headers`, `pm.response.responseTime`, `pm.response.text()`, `pm.response.json()`
-- `pm.environment.get/set/unset/has`, `pm.globals.get/set/unset/has`, `pm.variables.get/set/has`
-- `console.log`, `console.warn`, `console.error`
+### Postman-style Pre-request and Test scripts
 
-Scripts run inside a timeout-guarded Node `vm` context without `require` or `process`. You can turn script execution off completely with `localpost.enableScripts: false`.
+Write assertions and chain requests using familiar `pm.*` APIs:
 
-### Collections, Postman v2.1 import/export, cookies, and runner
+```javascript
+pm.test('Status code is 200', () => {
+  pm.expect(pm.response.code).to.equal(200);
+});
 
-- Organize requests into collections and nested folders, with Rename, Duplicate, Delete, and Save As.
-- Import and export Postman Collection v2.1 JSON and Postman Environment JSON.
-- Run a collection or folder sequentially with **Collection Runner** (variable updates from `pm.environment.set` carry forward to later requests).
-- Inspect, add, edit, and clear local cookies in the **Cookie Manager**.
+pm.test('Returns auth token', () => {
+  const data = pm.response.json();
+  pm.expect(data).to.have.property('token');
+  pm.environment.set('authToken', data.token);
+});
+```
 
-## Keyboard shortcuts (in Request Workbench)
+- Runs inside a timeout-guarded Node `vm` context (configurable via `localpost.scriptTimeoutMs`).
+- Can be turned off completely via `localpost.enableScripts: false`.
+
+### Full request and response workbench
+
+- **Methods:** `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, `OPTIONS`
+- **Auth:** No Auth, Inherit from parent folder/collection, Bearer Token, Basic Auth, API Key (header or query)
+- **Bodies:** `none`, `raw` (JSON with Beautify and live validation, Text, XML, HTML, JavaScript), `x-www-form-urlencoded`, `form-data` (text + local files), `binary`, and `GraphQL` (query + JSON variables)
+- **Response viewer:** Pretty syntax-highlighted JSON, Raw, sandboxed HTML Preview, inline image preview, line filter, response + sent headers, parsed `Set-Cookie` headers, test results, script console, DNS/TCP/TLS/TTFB timing breakdown, Copy Body, and Save Response to File
+- **Collection Runner:** Run any collection or folder sequentially with live pass/fail counts; environment updates from `pm.environment.set` flow automatically to subsequent requests
+- **Cookie Manager:** Local RFC 6265 cookie jar with domain/path/Secure matching and an editor panel to inspect, add, or clear cookies
+- **Postman v2.1 Import & Export:** Import and export Postman Collection v2.1 and Environment JSON files locally
+
+---
+
+## Keyboard Shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Cmd/Ctrl + Enter` | Send request (or parse cURL if URL bar contains a `curl` command) |
-| `Cmd/Ctrl + S` | Save request (opens Save As if unsaved) |
+| <kbd>Cmd/Ctrl</kbd> + <kbd>Enter</kbd> | Send request (or parse cURL if the URL bar holds a `curl` command) |
+| <kbd>Cmd/Ctrl</kbd> + <kbd>S</kbd> | Save request to its collection (opens **Save As** if unsaved) |
 
-## Settings
+---
+
+## Extension Settings
 
 | Setting | Default | Description |
 | --- | --- | --- |
-| `localpost.storageMode` | `"workspace"` | `"workspace"` stores files in `<workspace>/.localpost`; `"global"` stores in VS Code `globalStorageUri`. |
-| `localpost.historyLimit` | `200` | Maximum number of local history entries kept (10 to 2000). |
+| `localpost.storageMode` | `"workspace"` | `"workspace"` saves to `<workspace>/.localpost`; `"global"` saves to VS Code `globalStorage`. |
+| `localpost.historyLimit` | `200` | Maximum number of local request history entries retained (`10` to `2000`). |
 | `localpost.enableScripts` | `true` | Enable or disable pre-request and post-response script execution. |
-| `localpost.scriptTimeoutMs` | `5000` | Maximum runtime in milliseconds for a single script. |
-| `localpost.defaultTimeoutMs` | `30000` | Default HTTP request timeout in milliseconds for new requests. |
+| `localpost.scriptTimeoutMs` | `5000` | Maximum execution time in milliseconds for a single script. |
+| `localpost.defaultTimeoutMs` | `30000` | Default HTTP request timeout in milliseconds. |
 | `localpost.maxResponseSizeMb` | `50` | Maximum buffered response size in megabytes. |
 
-## Local storage layout
+---
 
-When `localpost.storageMode` is `"workspace"` and a folder is open, LocalPost stores files under `<workspace>/.localpost/`:
+## Local Storage & Privacy
+
+When `localpost.storageMode` is `"workspace"` and a folder is open, LocalPost stores human-readable JSON under `<workspace>/.localpost/`:
 
 ```text
 .localpost/
-  .gitignore              # Auto-created; ignores history.json, cookies.json, *.tmp.*, *.corrupt.*
-  meta.json               # Schema version and active environment ID
-  globals.json            # Global variables (secret values stored in SecretStorage)
-  collections/<id>.json   # One JSON file per collection
+  .gitignore              # Auto-created: ignores history.json, cookies.json, *.tmp.*, *.corrupt.*
+  meta.json               # Active environment and schema version
+  globals.json            # Global variables (secret values stored in OS Keychain)
+  collections/<id>.json   # One JSON file per collection (safe to commit to Git)
   environments/<id>.json  # One JSON file per environment (secret values blanked on disk)
-  history.json            # Capped local request history
-  cookies.json            # Local cookie jar
+  history.json            # Local request history (gitignored)
+  cookies.json            # Local cookie jar (gitignored)
 ```
 
-Writes use atomic temp-file renames serialized per file. Corrupted JSON files are backed up as `<file>.corrupt.<timestamp>` rather than breaking activation.
+<details>
+<summary><strong>Security & privacy details</strong></summary>
 
-## Development
+- **Zero background network calls:** LocalPost never contacts external servers, analytics endpoints, or CDNs.
+- **Strict Webview CSP:** Webviews use `default-src 'none'`, nonce-scoped scripts, and sandboxed `<iframe sandbox="">` for HTML previews.
+- **Cross-origin redirect protection:** Redirects to a different origin automatically strip `Authorization`, `Proxy-Authorization`, and manual `Cookie` headers. Only `http:` and `https:` URLs are allowed.
+- **Imported file path guard:** File upload paths imported from cURL or Postman are flagged unverified and blocked until you explicitly confirm them via VS Code's file picker.
 
-```bash
-npm install
-npm run typecheck
-npm run build
-npm test
-npm run test:e2e
-npm run package
-```
+</details>
 
-## Branching and release workflow
+<details>
+<summary><strong>FAQ</strong></summary>
 
-- `main` is production and always reflects a tested, releasable state.
-- Branch off `main` for every change:
-  - `feat/<short-name>` for new features
-  - `fix/<short-name>` for bug fixes
-  - `docs/<short-name>` for documentation updates
-  - `chore/<short-name>` for build, tooling, or dependency updates
-  - `hotfix/<version>` for urgent patches cut from a release tag
-- Merge back into `main` only after `npm run typecheck`, `npm test`, and `npm run test:e2e` pass.
-- For every Marketplace release:
-  1. Bump `"version"` in `package.json` (SemVer: `MAJOR.MINOR.PATCH`) and add an entry to `CHANGELOG.md`.
-  2. Run `npm run package` to generate `localpost-<version>.vsix`.
-  3. Create an annotated git tag on `main` matching the version:
-     ```bash
-     git tag -a v0.1.0 -m "Release v0.1.0"
-     git push origin main --tags
-     ```
-  4. Upload the `.vsix` to the VS Code Marketplace (or run `npx vsce publish --no-dependencies`).
+**Can I share collections with my team via Git?**
+Yes. Collections live in `.localpost/collections/<id>.json` and environments in `.localpost/environments/<id>.json`. LocalPost automatically creates `.localpost/.gitignore` to ignore `history.json` and `cookies.json`, and keeps `secret: true` variable values in your OS Keychain instead of JSON.
+
+**How do I test a local HTTPS server with a self-signed certificate?**
+Open the **Settings** tab on your request and uncheck **Verify SSL Certificates** (or click **Disable SSL Verification & Retry** directly on the SSL error card).
+
+**Can I migrate from Postman?**
+Yes. Click the import icon in the Collections sidebar (or run `LocalPost: Import Postman JSON`) and select any Postman Collection v2.1 or Environment `.json` file.
+
+</details>
+
+---
 
 ## License
 
-[MIT](LICENSE)
+MIT License. See the `LICENSE` file included with this extension.

@@ -13,5 +13,6 @@ tsconfig.json
 tsconfig.e2e.json
 esbuild.mjs
 vitest.config.ts
+CONTRIBUTING.md
 *.vsix
 **/*.map

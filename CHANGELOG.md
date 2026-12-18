@@ -2,10 +2,13 @@
 
 All notable changes to LocalPost API Client are documented in this file.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-18
 
-- Expanded `README.md` with full feature reference, settings table, shortcuts, and branching/release workflow.
-- Added `CHANGELOG.md`.
+### Changed
+
+- Updated Marketplace `README.md` with logo header, badges, feature highlights, keyboard shortcuts, settings table, and security/FAQ details.
+- Added dark `galleryBanner` (`#181c26`) to match the extension icon on the VS Code Marketplace.
+- Moved developer, testing, and branching/release docs into `CONTRIBUTING.md`.
 
 ## [0.1.0] - 2026-12-17
 
