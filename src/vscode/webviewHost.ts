@@ -4,8 +4,11 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import {
   ApiRequest,
+  AuthConfig,
+  DEFAULT_UI_PREFERENCES,
   HostToWebviewMessage,
   RequestPanelContext,
+  UiPreferences,
   VariableItem,
   WebviewMode,
   WebviewToHostMessage,
@@ -18,6 +21,24 @@ import { generateCodeSnippet } from '../core/importExport/codeGenerator';
 import { collectRequestsForRun, runCollection } from '../core/runner/collectionRunner';
 import { getLocalPostConfig } from './storagePath';
 
+export interface UiPreferencesStore {
+  get(): UiPreferences;
+  update(patch: Partial<UiPreferences>): Promise<UiPreferences>;
+}
+
+class MemoryUiPreferencesStore implements UiPreferencesStore {
+  private prefs: UiPreferences = { ...DEFAULT_UI_PREFERENCES };
+
+  get(): UiPreferences {
+    return { ...this.prefs };
+  }
+
+  async update(patch: Partial<UiPreferences>): Promise<UiPreferences> {
+    this.prefs = { ...this.prefs, ...patch };
+    return this.get();
+  }
+}
+
 interface OpenRequestPanel {
   key: string;
   panel: vscode.WebviewPanel;
@@ -27,18 +48,30 @@ interface OpenRequestPanel {
   abortController?: AbortController;
 }
 
+interface OpenCollectionSettingsPanel {
+  key: string;
+  panel: vscode.WebviewPanel;
+  collectionId: string;
+  folderId?: string;
+}
+
 export class WebviewPanelManager implements vscode.Disposable {
   private readonly requestPanels = new Map<string, OpenRequestPanel>();
   private environmentPanel?: vscode.WebviewPanel;
   private environmentSelectedId: string | 'globals' = 'globals';
   private cookiesPanel?: vscode.WebviewPanel;
   private runnerPanels = new Map<string, { panel: vscode.WebviewPanel; abortController?: AbortController }>();
+  private readonly collectionSettingsPanels = new Map<string, OpenCollectionSettingsPanel>();
   private readonly approvedFilePaths = new Set<string>();
+  private readonly uiPrefsStore: UiPreferencesStore;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
     private repository: LocalRepository,
-  ) {}
+    uiPrefsStore?: UiPreferencesStore,
+  ) {
+    this.uiPrefsStore = uiPrefsStore ?? new MemoryUiPreferencesStore();
+  }
 
   setRepository(repo: LocalRepository): void {
     this.repository = repo;
@@ -50,7 +83,8 @@ export class WebviewPanelManager implements vscode.Disposable {
       this.requestPanels.size +
       (this.environmentPanel ? 1 : 0) +
       (this.cookiesPanel ? 1 : 0) +
-      this.runnerPanels.size
+      this.runnerPanels.size +
+      this.collectionSettingsPanels.size
     );
   }
 
@@ -284,6 +318,7 @@ export class WebviewPanelManager implements vscode.Disposable {
             enableScripts: cfg.enableScripts,
             scriptTimeoutMs: cfg.scriptTimeoutMs,
             maxResponseSizeBytes: cfg.maxResponseSizeBytes,
+            filterRequestIds: msg.filterRequestIds,
             signal: ac.signal,
             onProgress: (partial) => {
               this.post(panel, { type: 'runnerProgress', summary: partial });
@@ -303,10 +338,152 @@ export class WebviewPanelManager implements vscode.Disposable {
             state.abortController = undefined;
           }
         }
+      } else if (msg.type === 'openCollectionRequest') {
+        const targetCol = await this.repository.getCollection(msg.collectionId);
+        const found = targetCol
+          ? this.repository.findRequest(targetCol, msg.requestId)
+          : undefined;
+        if (targetCol && found) {
+          await this.openRequestPanel(found.request, {
+            collectionId: targetCol.id,
+            folderId: found.folderId,
+            requestItemId: found.item.id,
+            collectionName: targetCol.name,
+            inheritedAuth: found.inheritedAuth,
+          });
+        } else {
+          this.post(panel, {
+            type: 'toast',
+            level: 'error',
+            message: 'Request no longer exists in this collection.',
+          });
+        }
       }
     });
 
     return panel;
+  }
+
+  async openCollectionSettingsPanel(
+    collectionId: string,
+    folderId?: string,
+  ): Promise<vscode.WebviewPanel> {
+    const col = await this.repository.getCollection(collectionId);
+    if (!col) {
+      throw new Error('Collection not found');
+    }
+
+    let title = `Settings: ${col.name}`;
+    if (folderId) {
+      const foundFolder = this.repository.getFolderWithParentAuth(col, folderId);
+      if (!foundFolder) {
+        throw new Error('Folder not found');
+      }
+      title = `Settings: ${col.name} / ${foundFolder.folder.name}`;
+    }
+
+    const key = `colSettings:${collectionId}:${folderId ?? 'root'}`;
+    const existing = this.collectionSettingsPanels.get(key);
+    if (existing) {
+      existing.panel.reveal(vscode.ViewColumn.Active);
+      await this.pushCollectionSettingsState(existing);
+      return existing.panel;
+    }
+
+    const panel = vscode.window.createWebviewPanel(
+      'localpost.collectionSettings',
+      title,
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: [
+          vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview'),
+        ],
+      },
+    );
+    panel.webview.html = this.buildWebviewHtml(panel.webview, 'collectionSettings');
+
+    const entry: OpenCollectionSettingsPanel = { key, panel, collectionId, folderId };
+    this.collectionSettingsPanels.set(key, entry);
+
+    panel.onDidDispose(() => {
+      this.collectionSettingsPanels.delete(key);
+    });
+
+    panel.webview.onDidReceiveMessage(async (msg: WebviewToHostMessage) => {
+      if (msg.type === 'ready') {
+        await this.pushCollectionSettingsState(entry);
+      } else if (msg.type === 'saveCollectionSettings') {
+        const updated = await this.repository.updateCollectionSettings(msg.collectionId, {
+          name: msg.name,
+          description: msg.description,
+          auth: msg.auth,
+          variables: msg.variables,
+        });
+        if (updated) {
+          panel.title = `Settings: ${updated.name}`;
+          await this.pushCollectionSettingsState(entry);
+          this.post(panel, {
+            type: 'toast',
+            level: 'info',
+            message: `Saved settings for "${updated.name}"`,
+          });
+        }
+      } else if (msg.type === 'saveFolderAuth') {
+        const ok = await this.repository.updateFolderAuth(
+          msg.collectionId,
+          msg.folderId,
+          msg.auth,
+        );
+        if (ok) {
+          await this.pushCollectionSettingsState(entry);
+          this.post(panel, {
+            type: 'toast',
+            level: 'info',
+            message: 'Saved folder auth settings',
+          });
+        }
+      }
+    });
+
+    return panel;
+  }
+
+  async reconcileMovedRequests(): Promise<void> {
+    const collections = await this.repository.listCollections();
+    const updates: Array<{ oldKey: string; newKey: string; entry: OpenRequestPanel }> = [];
+
+    for (const [oldKey, entry] of this.requestPanels.entries()) {
+      const reqId = entry.context.requestItemId;
+      if (!reqId) continue;
+
+      for (const col of collections) {
+        const found = this.repository.findRequest(col, reqId);
+        if (found) {
+          const newKey = `${col.id}:${found.item.id}`;
+          entry.context = {
+            collectionId: col.id,
+            folderId: found.folderId,
+            requestItemId: found.item.id,
+            collectionName: col.name,
+            inheritedAuth: found.inheritedAuth,
+          };
+          if (newKey !== oldKey) {
+            updates.push({ oldKey, newKey, entry });
+          }
+          break;
+        }
+      }
+    }
+
+    for (const u of updates) {
+      this.requestPanels.delete(u.oldKey);
+      u.entry.key = u.newKey;
+      this.requestPanels.set(u.newKey, u.entry);
+    }
+
+    await this.broadcastSyncState();
   }
 
   async broadcastSyncState(): Promise<void> {
@@ -320,7 +497,25 @@ export class WebviewPanelManager implements vscode.Disposable {
       ]);
 
     for (const entry of this.requestPanels.values()) {
-      const colVars = await this.getCollectionVariables(entry.context.collectionId);
+      let colVars: VariableItem[] = [];
+      let inheritedAuth: AuthConfig | undefined = entry.context.inheritedAuth;
+
+      if (entry.context.collectionId) {
+        const col = await this.repository.getCollection(entry.context.collectionId);
+        if (col) {
+          colVars = col.variables ?? [];
+          entry.context.collectionName = col.name;
+          if (entry.context.requestItemId) {
+            const found = this.repository.findRequest(col, entry.context.requestItemId);
+            if (found) {
+              inheritedAuth = found.inheritedAuth;
+              entry.context.folderId = found.folderId;
+              entry.context.inheritedAuth = found.inheritedAuth;
+            }
+          }
+        }
+      }
+
       this.post(entry.panel, {
         type: 'syncState',
         environments,
@@ -328,6 +523,8 @@ export class WebviewPanelManager implements vscode.Disposable {
         globals,
         collectionVariables: colVars,
         collectionTargets,
+        inheritedAuth,
+        context: entry.context,
       });
     }
 
@@ -347,6 +544,10 @@ export class WebviewPanelManager implements vscode.Disposable {
         cookies,
       });
     }
+
+    for (const settingsEntry of this.collectionSettingsPanels.values()) {
+      await this.pushCollectionSettingsState(settingsEntry);
+    }
   }
 
   dispose(): void {
@@ -362,6 +563,10 @@ export class WebviewPanelManager implements vscode.Disposable {
       r.panel.dispose();
     }
     this.runnerPanels.clear();
+    for (const s of this.collectionSettingsPanels.values()) {
+      s.panel.dispose();
+    }
+    this.collectionSettingsPanels.clear();
   }
 
   private async handleRequestMessage(
@@ -387,6 +592,7 @@ export class WebviewPanelManager implements vscode.Disposable {
         collectionVariables: colVars,
         collectionTargets,
         isDirty: entry.isDirty,
+        uiPreferences: this.uiPrefsStore.get(),
       });
       return;
     }
@@ -662,6 +868,83 @@ export class WebviewPanelManager implements vscode.Disposable {
         type: 'toast',
         level: 'info',
         message: msg.label ? `Copied ${msg.label} to clipboard` : 'Copied to clipboard',
+      });
+      return;
+    }
+
+    if (msg.type === 'saveUiPreferences') {
+      await this.uiPrefsStore.update(msg.preferences);
+      return;
+    }
+
+    if (msg.type === 'upsertVariable') {
+      const ok = await this.repository.upsertVariable({
+        scope: msg.scope,
+        collectionId: msg.collectionId ?? entry.context.collectionId,
+        key: msg.key,
+        value: msg.value,
+        secret: msg.secret,
+      });
+      if (ok) {
+        this.post(entry.panel, {
+          type: 'toast',
+          level: 'info',
+          message: `Saved "{{${msg.key}}}" to ${msg.scope}`,
+        });
+      } else {
+        this.post(entry.panel, {
+          type: 'toast',
+          level: 'error',
+          message:
+            msg.scope === 'environment'
+              ? 'No active environment selected. Select an environment or save to Globals.'
+              : `Could not save variable "${msg.key}".`,
+        });
+      }
+      return;
+    }
+
+    if (msg.type === 'openCollectionSettings') {
+      await this.openCollectionSettingsPanel(msg.collectionId, msg.folderId);
+      return;
+    }
+
+    if (msg.type === 'openResponseInEditor') {
+      const doc = await vscode.workspace.openTextDocument({
+        content: msg.content,
+        language: msg.language || 'plaintext',
+      });
+      await vscode.window.showTextDocument(doc, {
+        preview: false,
+        viewColumn: vscode.ViewColumn.Beside,
+      });
+    }
+  }
+
+  private async pushCollectionSettingsState(
+    entry: OpenCollectionSettingsPanel,
+  ): Promise<void> {
+    const col = await this.repository.getCollection(entry.collectionId);
+    if (!col) return;
+
+    if (entry.folderId) {
+      const found = this.repository.getFolderWithParentAuth(col, entry.folderId);
+      if (!found) return;
+      this.post(entry.panel, {
+        type: 'initCollectionSettings',
+        target: 'folder',
+        collectionId: col.id,
+        collectionName: col.name,
+        folderId: found.folder.id,
+        folderName: found.folder.name,
+        auth: found.folder.auth ?? { type: 'inherit' },
+        parentAuth: found.parentAuth,
+      });
+    } else {
+      this.post(entry.panel, {
+        type: 'initCollectionSettings',
+        target: 'collection',
+        collection: col,
       });
     }
   }

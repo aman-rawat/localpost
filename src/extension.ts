@@ -3,7 +3,8 @@ import { LocalRepository } from './core/storage/localRepository';
 import { CollectionsTreeProvider } from './vscode/collectionsTree';
 import { EnvironmentsTreeProvider } from './vscode/environmentsTree';
 import { HistoryTreeProvider } from './vscode/historyTree';
-import { WebviewPanelManager } from './vscode/webviewHost';
+import { WebviewPanelManager, UiPreferencesStore } from './vscode/webviewHost';
+import { DEFAULT_UI_PREFERENCES, UiPreferences } from './shared/types';
 import { registerCommands } from './vscode/commands';
 import {
   getLocalPostConfig,
@@ -38,10 +39,23 @@ export async function activate(
 
   let repository = await buildRepository();
 
+  const UI_PREFS_KEY = 'localpost.uiPreferences';
+  const uiPrefsStore: UiPreferencesStore = {
+    get(): UiPreferences {
+      const saved = context.globalState.get<Partial<UiPreferences>>(UI_PREFS_KEY);
+      return { ...DEFAULT_UI_PREFERENCES, ...(saved ?? {}) };
+    },
+    async update(patch: Partial<UiPreferences>): Promise<UiPreferences> {
+      const next: UiPreferences = { ...this.get(), ...patch };
+      await context.globalState.update(UI_PREFS_KEY, next);
+      return next;
+    },
+  };
+
   const collectionsTree = new CollectionsTreeProvider(repository);
   const environmentsTree = new EnvironmentsTreeProvider(repository);
   const historyTree = new HistoryTreeProvider(repository);
-  const panels = new WebviewPanelManager(context.extensionUri, repository);
+  const panels = new WebviewPanelManager(context.extensionUri, repository, uiPrefsStore);
 
   let unsubRepo: (() => void) | undefined;
   const attachRepoListeners = (repo: LocalRepository): void => {
