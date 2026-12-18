@@ -250,6 +250,7 @@ export interface CollectionTargetOption {
 export interface CollectionRunItemResult {
   requestId: string;
   requestName: string;
+  folderId?: string;
   folderPath: string[];
   method: HttpMethod;
   url: string;
@@ -261,6 +262,11 @@ export interface CollectionRunItemResult {
   failedTests: number;
   testResults: ScriptTestResult[];
   error?: string;
+  responseBodyPreview?: string;
+  responseContentType?: string;
+  responseHeaders?: ResponseHeader[];
+  sentHeaders?: ResponseHeader[];
+  consoleLogs?: ScriptConsoleEntry[];
 }
 
 export interface CollectionRunSummary {
@@ -282,7 +288,24 @@ export interface CollectionRunSummary {
 
 export type CodeSnippetLanguage = 'curl' | 'fetch' | 'axios' | 'python';
 
-export type WebviewMode = 'request' | 'environment' | 'cookies' | 'runner';
+export type WebviewMode =
+  | 'request'
+  | 'environment'
+  | 'cookies'
+  | 'runner'
+  | 'collectionSettings';
+
+export interface UiPreferences {
+  splitMode: 'vertical' | 'horizontal';
+  splitRatio: number;
+  responseWordWrap: boolean;
+}
+
+export const DEFAULT_UI_PREFERENCES: UiPreferences = {
+  splitMode: 'vertical',
+  splitRatio: 48,
+  responseWordWrap: true,
+};
 
 export interface RequestPanelContext {
   collectionId?: string;
@@ -303,6 +326,7 @@ export type HostToWebviewMessage =
       collectionVariables: VariableItem[];
       collectionTargets: CollectionTargetOption[];
       isDirty: boolean;
+      uiPreferences?: UiPreferences;
     }
   | {
       type: 'requestSending';
@@ -354,6 +378,8 @@ export type HostToWebviewMessage =
       globals: VariableItem[];
       collectionVariables: VariableItem[];
       collectionTargets: CollectionTargetOption[];
+      inheritedAuth?: AuthConfig;
+      context?: RequestPanelContext;
     }
   | {
       type: 'toast';
@@ -392,6 +418,21 @@ export type HostToWebviewMessage =
   | {
       type: 'runnerError';
       error: string;
+    }
+  | {
+      type: 'initCollectionSettings';
+      target: 'collection';
+      collection: Collection;
+    }
+  | {
+      type: 'initCollectionSettings';
+      target: 'folder';
+      collectionId: string;
+      collectionName: string;
+      folderId: string;
+      folderName: string;
+      auth: AuthConfig;
+      parentAuth: AuthConfig;
     };
 
 export type WebviewToHostMessage =
@@ -423,8 +464,29 @@ export type WebviewToHostMessage =
   | { type: 'saveGlobals'; variables: VariableItem[] }
   | { type: 'saveCookies'; cookies: CookieRecord[] }
   | { type: 'clearCookies' }
-  | { type: 'startRunner'; delayMs: number }
-  | { type: 'stopRunner' };
+  | { type: 'startRunner'; delayMs: number; filterRequestIds?: string[] }
+  | { type: 'stopRunner' }
+  | { type: 'saveUiPreferences'; preferences: Partial<UiPreferences> }
+  | {
+      type: 'upsertVariable';
+      scope: 'environment' | 'globals' | 'collection';
+      collectionId?: string;
+      key: string;
+      value: string;
+      secret?: boolean;
+    }
+  | { type: 'openCollectionSettings'; collectionId: string; folderId?: string }
+  | {
+      type: 'saveCollectionSettings';
+      collectionId: string;
+      name?: string;
+      description: string;
+      auth: AuthConfig;
+      variables: VariableItem[];
+    }
+  | { type: 'saveFolderAuth'; collectionId: string; folderId: string; auth: AuthConfig }
+  | { type: 'openResponseInEditor'; content: string; language: string }
+  | { type: 'openCollectionRequest'; collectionId: string; requestId: string };
 
 export function createEmptyKeyValue(id: string, key = '', value = ''): KeyValueItem {
   return { id, key, value, description: '', enabled: true };
