@@ -1,46 +1,47 @@
 import React from 'react';
-import { ResolvedVariableInfo } from '../../../src/shared/types';
+import { KeyValueItem, ResolvedVariableInfo } from '../../../src/shared/types';
+import { extractTokensFromText } from '../../../src/core/variables/extract';
+import { VariablePill } from './VariablePill';
 
 interface VariableUrlInputProps {
   value: string;
+  pathParams: KeyValueItem[];
   onChange: (value: string) => void;
   onPasteCurl: (curlText: string) => void;
   onSubmit: () => void;
   variableLookup: Record<string, ResolvedVariableInfo>;
+  hasActiveEnvironment: boolean;
+  activeEnvironmentName?: string;
+  collectionId?: string;
+  collectionName?: string;
+  onUpsertVariable: (payload: {
+    scope: 'environment' | 'globals' | 'collection';
+    collectionId?: string;
+    key: string;
+    value: string;
+    secret: boolean;
+  }) => void;
+  onOpenVariableEditor: (source: 'environment' | 'global' | 'collection') => void;
 }
-
-const TOKEN_REGEX = /\{\{\s*([^{}\s]+)\s*\}\}/g;
-const DYNAMIC_NAMES = new Set([
-  '$guid',
-  '$uuid',
-  '$timestamp',
-  '$isoTimestamp',
-  '$randomInt',
-  '$randomEmail',
-  '$randomName',
-]);
 
 export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
   value,
+  pathParams,
   onChange,
   onPasteCurl,
   onSubmit,
   variableLookup,
+  hasActiveEnvironment,
+  activeEnvironmentName,
+  collectionId,
+  collectionName,
+  onUpsertVariable,
+  onOpenVariableEditor,
 }) => {
   const tokens = React.useMemo(() => {
-    const found: string[] = [];
-    const seen = new Set<string>();
-    let match: RegExpExecArray | null;
-    const rx = new RegExp(TOKEN_REGEX.source, 'g');
-    while ((match = rx.exec(value)) !== null) {
-      const name = match[1].trim();
-      if (!seen.has(name)) {
-        seen.add(name);
-        found.push(name);
-      }
-    }
-    return found;
-  }, [value]);
+    const combined = [value, ...pathParams.filter((p) => p.enabled).map((p) => p.value)].join(' ');
+    return extractTokensFromText(combined);
+  }, [value, pathParams]);
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>): void => {
     const text = e.clipboardData.getData('text');
@@ -75,41 +76,19 @@ export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
       />
       {tokens.length > 0 && (
         <div className="lp-var-strip">
-          {tokens.map((name) => {
-            if (DYNAMIC_NAMES.has(name)) {
-              return (
-                <span key={name} className="lp-var-pill" title="Dynamic built-in variable">
-                  {`{{${name}}}`} = dynamic
-                </span>
-              );
-            }
-            const info = variableLookup[name];
-            if (!info) {
-              return (
-                <span
-                  key={name}
-                  className="lp-var-pill unresolved"
-                  title="Variable not found in active environment, collection, or globals"
-                >
-                  {`{{${name}}}`} unresolved
-                </span>
-              );
-            }
-            const displayVal = info.secret
-              ? '••••••'
-              : info.value.length > 36
-                ? `${info.value.slice(0, 35)}…`
-                : info.value;
-            return (
-              <span
-                key={name}
-                className="lp-var-pill"
-                title={`Source: ${info.source}`}
-              >
-                {`{{${name}}}`} = {displayVal || '(empty)'}
-              </span>
-            );
-          })}
+          {tokens.map((name) => (
+            <VariablePill
+              key={name}
+              name={name}
+              info={variableLookup[name]}
+              hasActiveEnvironment={hasActiveEnvironment}
+              activeEnvironmentName={activeEnvironmentName}
+              collectionId={collectionId}
+              collectionName={collectionName}
+              onUpsertVariable={onUpsertVariable}
+              onOpenVariableEditor={onOpenVariableEditor}
+            />
+          ))}
         </div>
       )}
     </div>

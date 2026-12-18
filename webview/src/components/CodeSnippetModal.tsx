@@ -27,6 +27,14 @@ export const CodeSnippetModal: React.FC<CodeSnippetModalProps> = ({
   onCopy,
   onClose,
 }) => {
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   return (
     <div className="lp-modal-backdrop" onClick={onClose}>
       <div className="lp-modal" onClick={(e) => e.stopPropagation()}>

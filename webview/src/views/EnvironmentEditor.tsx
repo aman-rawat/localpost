@@ -1,10 +1,15 @@
 import React from 'react';
 import { Environment, VariableItem } from '../../../src/shared/types';
 import { postToHost, subscribeHostMessages } from '../vscodeApi';
+import { resolveNextEnvSelection } from './envSelection';
 
 function makeVarId(): string {
   return `var-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
+
+type PendingSwitchAction =
+  | { kind: 'select'; id: string | 'globals' }
+  | { kind: 'create'; name: string };
 
 export const EnvironmentEditor: React.FC = () => {
   const [environments, setEnvironments] = React.useState<Environment[]>([]);
@@ -14,21 +19,28 @@ export const EnvironmentEditor: React.FC = () => {
 
   const [draftName, setDraftName] = React.useState('');
   const [draftVars, setDraftVars] = React.useState<VariableItem[]>([]);
+  const [draftRowId, setDraftRowId] = React.useState(makeVarId);
   const [isDirty, setIsDirty] = React.useState(false);
   const [initialized, setInitialized] = React.useState(false);
   const [revealedSecrets, setRevealedSecrets] = React.useState<Record<string, boolean>>({});
   const [newEnvName, setNewEnvName] = React.useState('');
-  const [toast, setToast] = React.useState<{ level: 'info' | 'error'; message: string } | null>(null);
+  const [pendingSwitch, setPendingSwitch] = React.useState<PendingSwitchAction | null>(null);
+  const [toast, setToast] = React.useState<{ level: 'info' | 'error'; message: string } | null>(
+    null,
+  );
 
   const isDirtyRef = React.useRef(false);
   isDirtyRef.current = isDirty;
   const initializedRef = React.useRef(false);
   initializedRef.current = initialized;
+  const selectedIdRef = React.useRef<string | 'globals'>('globals');
+  selectedIdRef.current = selectedId;
 
   const loadSelection = React.useCallback(
     (id: string | 'globals', envs: Environment[], globs: VariableItem[]) => {
       setSelectedId(id);
       setIsDirty(false);
+      setPendingSwitch(null);
       if (id === 'globals') {
         setDraftName('Globals');
         setDraftVars(globs.map((v) => ({ ...v })));
@@ -54,9 +66,18 @@ export const EnvironmentEditor: React.FC = () => {
         setGlobals(msg.globals);
         setActiveEnvironmentId(msg.activeEnvironmentId);
         // Preserve user's unsaved draft when a background broadcastSyncState fires
-        if (!initializedRef.current || !isDirtyRef.current) {
+        if (!initializedRef.current || !isDirtyRef.current || msg.forceSelect) {
+          const targetId = resolveNextEnvSelection({
+            initialized: initializedRef.current,
+            currentSelectedId: selectedIdRef.current,
+            incomingSelectedId: msg.selectedId,
+            forceSelect: msg.forceSelect,
+            environments: msg.environments,
+          });
           setInitialized(true);
-          loadSelection(msg.selectedId, msg.environments, msg.globals);
+          if (!isDirtyRef.current || msg.forceSelect) {
+            loadSelection(targetId, msg.environments, msg.globals);
+          }
         }
       } else if (msg.type === 'toast') {
         setToast({ level: msg.level, message: msg.message });
@@ -69,9 +90,10 @@ export const EnvironmentEditor: React.FC = () => {
     return unsub;
   }, [loadSelection]);
 
-  const handleSave = (): void => {
+  const handleSave = React.useCallback((): void => {
     const cleaned = draftVars.filter((v) => v.key.trim().length > 0 || v.value.length > 0);
     setIsDirty(false);
+    setPendingSwitch(null);
     if (selectedId === 'globals') {
       postToHost({ type: 'saveGlobals', variables: cleaned });
     } else {
@@ -86,14 +108,64 @@ export const EnvironmentEditor: React.FC = () => {
         },
       });
     }
+  }, [draftVars, draftName, selectedId, environments]);
+
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSave();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSave]);
+
+  const requestSelect = (nextId: string | 'globals'): void => {
+    if (nextId === selectedId) return;
+    if (isDirty) {
+      setPendingSwitch({ kind: 'select', id: nextId });
+      return;
+    }
+    loadSelection(nextId, environments, globals);
   };
 
   const handleCreateEnv = (e: React.FormEvent): void => {
     e.preventDefault();
-    if (!newEnvName.trim()) return;
-    setIsDirty(false);
-    postToHost({ type: 'createEnvironment', name: newEnvName.trim() });
+    const trimmed = newEnvName.trim();
+    if (!trimmed) return;
+    if (isDirty) {
+      setPendingSwitch({ kind: 'create', name: trimmed });
+      return;
+    }
+    postToHost({ type: 'createEnvironment', name: trimmed });
     setNewEnvName('');
+  };
+
+  const executePendingSwitch = (saveFirst: boolean): void => {
+    if (!pendingSwitch) return;
+    const action = pendingSwitch;
+    setPendingSwitch(null);
+
+    if (saveFirst) {
+      handleSave();
+      if (action.kind === 'create') {
+        postToHost({ type: 'createEnvironment', name: action.name });
+        setNewEnvName('');
+      } else {
+        selectedIdRef.current = action.id;
+        loadSelection(action.id, environments, globals);
+      }
+      return;
+    }
+
+    setIsDirty(false);
+    if (action.kind === 'select') {
+      loadSelection(action.id, environments, globals);
+    } else {
+      postToHost({ type: 'createEnvironment', name: action.name });
+      setNewEnvName('');
+    }
   };
 
   const updateVar = (idx: number, patch: Partial<VariableItem>): void => {
@@ -101,11 +173,13 @@ export const EnvironmentEditor: React.FC = () => {
     setDraftVars((prev) => prev.map((v, i) => (i === idx ? { ...v, ...patch } : v)));
   };
 
-  const addVar = (): void => {
+  const commitDraftVar = (patch: Partial<VariableItem>): void => {
+    const id = draftRowId;
+    setDraftRowId(makeVarId());
     setIsDirty(true);
     setDraftVars((prev) => [
       ...prev,
-      { id: makeVarId(), key: '', value: '', enabled: true, secret: false, description: '' },
+      { id, key: '', value: '', enabled: true, secret: false, description: '', ...patch },
     ]);
   };
 
@@ -113,6 +187,8 @@ export const EnvironmentEditor: React.FC = () => {
     setIsDirty(true);
     setDraftVars((prev) => prev.filter((_, i) => i !== idx));
   };
+
+  const currentLabel = selectedId === 'globals' ? 'Globals' : draftName || 'this environment';
 
   return (
     <div className="lp-app">
@@ -127,7 +203,7 @@ export const EnvironmentEditor: React.FC = () => {
         <div className="lp-sidebar-list">
           <div
             className={`lp-sidebar-item ${selectedId === 'globals' ? 'active' : ''}`}
-            onClick={() => loadSelection('globals', environments, globals)}
+            onClick={() => requestSelect('globals')}
           >
             <span>Globals</span>
             <span className="lp-badge">{globals.length}</span>
@@ -148,7 +224,7 @@ export const EnvironmentEditor: React.FC = () => {
             <div
               key={env.id}
               className={`lp-sidebar-item ${selectedId === env.id ? 'active' : ''}`}
-              onClick={() => loadSelection(env.id, environments, globals)}
+              onClick={() => requestSelect(env.id)}
             >
               <span
                 style={{
@@ -159,9 +235,7 @@ export const EnvironmentEditor: React.FC = () => {
               >
                 {env.name}
               </span>
-              {activeEnvironmentId === env.id && (
-                <span className="lp-badge pass">Active</span>
-              )}
+              {activeEnvironmentId === env.id && <span className="lp-badge pass">Active</span>}
             </div>
           ))}
 
@@ -183,6 +257,40 @@ export const EnvironmentEditor: React.FC = () => {
         </div>
 
         <div className="lp-tab-panel">
+          {pendingSwitch && (
+            <div className="lp-banner" role="alert">
+              <span>
+                You have unsaved changes in <strong>{currentLabel}</strong>.
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="primary"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => executePendingSwitch(true)}
+                >
+                  Save &amp; Switch
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => executePendingSwitch(false)}
+                >
+                  Discard &amp; Switch
+                </button>
+                <button
+                  type="button"
+                  className="ghost"
+                  style={{ fontSize: 11, padding: '3px 8px' }}
+                  onClick={() => setPendingSwitch(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             {selectedId === 'globals' ? (
               <h3 style={{ margin: 0 }}>Global Variables</h3>
@@ -223,7 +331,12 @@ export const EnvironmentEditor: React.FC = () => {
                   </button>
                 </>
               )}
-              <button type="button" className="primary" onClick={handleSave}>
+              <button
+                type="button"
+                className="primary"
+                onClick={handleSave}
+                title="Save changes (Cmd/Ctrl+S)"
+              >
                 {isDirty ? '• Save Changes' : 'Save Changes'}
               </button>
             </div>
@@ -309,14 +422,45 @@ export const EnvironmentEditor: React.FC = () => {
                   </tr>
                 );
               })}
+              <tr key={draftRowId} className="lp-kv-draft-row">
+                <td>
+                  <input type="checkbox" disabled checked={false} />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    value=""
+                    placeholder="Add variable..."
+                    onChange={(e) => {
+                      if (e.target.value) commitDraftVar({ key: e.target.value });
+                    }}
+                  />
+                </td>
+                <td>
+                  <input
+                    type="text"
+                    value=""
+                    placeholder="Value"
+                    onChange={(e) => {
+                      if (e.target.value) commitDraftVar({ value: e.target.value });
+                    }}
+                  />
+                </td>
+                <td />
+                <td>
+                  <input
+                    type="text"
+                    value=""
+                    placeholder="Optional note"
+                    onChange={(e) => {
+                      if (e.target.value) commitDraftVar({ description: e.target.value });
+                    }}
+                  />
+                </td>
+                <td />
+              </tr>
             </tbody>
           </table>
-
-          <div>
-            <button type="button" className="ghost" onClick={addVar}>
-              + Add Variable
-            </button>
-          </div>
         </div>
       </div>
 

@@ -2,6 +2,18 @@
 
 All notable changes to LocalPost API Client are documented in this file.
 
+## [0.2.0] - 2026-12-18
+
+### Added
+
+- **Request Workbench ergonomics:** Auto-appending trailing rows in Params, Headers, Form-Data, Environments, and Collection Variables tables, plus a Bulk Edit (`key: value` / `//` disabled) toggle for Params, Headers, and `x-www-form-urlencoded` bodies.
+- **Template-aware Code Editor:** `Tab` / `Shift+Tab` multi-line indent/unindent, `Enter` auto-indent (with `{}`/`[]` block expansion), auto-closing brackets and quotes, inline JSON error messages with line/column locations, and `{{variable}}`-aware JSON validation and Beautify.
+- **One-click variable creation & editing:** Click any `{{var}}` pill to edit or create variables inline (across Active Environment, Collection, or Globals), with automatic `Unset variables:` strips inside request tabs, quick creation inside the `Vars` popover, and clickable unresolved pills on the response warning banner.
+- **Collection & Folder Settings panel:** Right-click any Collection or Folder (`Configure Auth & Variables`) to manage inherited auth (including folder-level `No Auth` opt-out) and OS Keychain-backed Collection Variables.
+- **Response Viewer upgrades:** In-place Find with match highlighting, counts, and Prev/Next navigation (plus optional line Filter mode), `Cmd/Ctrl+F` shortcut, collapsible JSON Tree view with `Copy value`/`Copy path`/`Save as var`, line numbers, persisted word-wrap toggle, `Open in Editor` button, clickable Timing Breakdown waterfall popover, live sending elapsed timer with spinner, and inline Copy buttons for headers and cookies.
+- **Collection Runner upgrades:** Live progress bar, `All`/`Failed`/`Passed` and text filters, expandable per-request response/headers/console/tests drawer, `Open` request shortcut, and `Re-run Failed`.
+- **VS Code native UX:** Empty-state `viewsWelcome` actions in Collections and History, drag-and-drop reordering and folder/collection moves in Collections (`TreeDragAndDropController`) with open tab reconciliation, Status Bar active environment switcher, `LocalPost: Search Requests` Quick Pick across collections and history, persisted split layout preferences in VS Code `globalState`, `Show/Hide` toggles for auth secrets, `Escape` dismissal for modals/popovers, and unsaved-change protection + `Cmd/Ctrl+S` in the Environment Editor.
+
 ## [0.1.2] - 2026-12-18
 
 ### Added

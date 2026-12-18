@@ -207,4 +207,195 @@ describe('LocalRepository', () => {
       expect(loadedGlobals.find((v) => v.key === `globKey${i}`)?.value).toBe(`gval${i}`);
     }
   });
+
+  it('stores secret collection variables in SecretStore, blanks them on disk, and deletes secrets on removal/collection delete', async () => {
+    const col = await repo.createCollection('Secrets Col');
+    await repo.updateCollectionSettings(col.id, {
+      description: 'With secret vars',
+      auth: { type: 'none' },
+      variables: [
+        { id: 'cv1', key: 'host', value: 'https://api.local', enabled: true, secret: false },
+        { id: 'cv2', key: 'colSecret', value: 'top-secret-col', enabled: true, secret: true },
+      ],
+    });
+
+    const rawOnDisk = await fs.readFile(
+      path.join(tmpDir, 'collections', `${col.id}.json`),
+      'utf8',
+    );
+    expect(rawOnDisk).not.toContain('top-secret-col');
+    expect(secrets.size()).toBe(1);
+
+    const hydrated = await repo.getCollection(col.id);
+    expect(hydrated?.variables.find((v) => v.key === 'colSecret')?.value).toBe('top-secret-col');
+    const listed = await repo.listCollections();
+    expect(
+      listed.find((c) => c.id === col.id)?.variables.find((v) => v.key === 'colSecret')?.value,
+    ).toBe('top-secret-col');
+
+    // Unchecking secret removes it from SecretStore
+    await repo.updateCollectionSettings(col.id, {
+      description: 'Updated',
+      auth: { type: 'none' },
+      variables: [
+        { id: 'cv1', key: 'host', value: 'https://api.local', enabled: true, secret: false },
+        { id: 'cv2', key: 'colSecret', value: 'now-plain', enabled: true, secret: false },
+      ],
+    });
+    expect(secrets.size()).toBe(0);
+
+    // Re-add secret then delete collection purges secret
+    await repo.updateCollectionSettings(col.id, {
+      description: 'Updated',
+      auth: { type: 'none' },
+      variables: [
+        { id: 'cv3', key: 'tempSecret', value: 'gone-soon', enabled: true, secret: true },
+      ],
+    });
+    expect(secrets.size()).toBe(1);
+    await repo.deleteCollection(col.id);
+    expect(secrets.size()).toBe(0);
+  });
+
+  it('updates collection settings and folder auth, and folder auth=none overrides parent collection bearer auth', async () => {
+    const col = await repo.createCollection('Auth Col');
+    await repo.updateCollectionSettings(col.id, {
+      description: 'Bearer protected',
+      auth: { type: 'bearer', bearer: { token: 'col-token' } },
+      variables: [],
+    });
+
+    const publicFolder = await repo.createFolder(col.id, 'Public');
+    const privateFolder = await repo.createFolder(col.id, 'Private');
+    await repo.updateFolderAuth(col.id, publicFolder.id, { type: 'none' });
+
+    const pubReq = createDefaultRequest('pub-1', 'Health');
+    pubReq.auth = { type: 'inherit' };
+    const privReq = createDefaultRequest('priv-1', 'Me');
+    privReq.auth = { type: 'inherit' };
+    await repo.saveRequestToCollection(col.id, pubReq, publicFolder.id);
+    await repo.saveRequestToCollection(col.id, privReq, privateFolder.id);
+
+    const loaded = (await repo.getCollection(col.id))!;
+    expect(repo.findRequest(loaded, pubReq.id)?.inheritedAuth).toEqual({ type: 'none' });
+    expect(repo.findRequest(loaded, privReq.id)?.inheritedAuth).toEqual({
+      type: 'bearer',
+      bearer: { token: 'col-token' },
+    });
+    expect(repo.getFolderWithParentAuth(loaded, publicFolder.id)?.parentAuth).toEqual({
+      type: 'bearer',
+      bearer: { token: 'col-token' },
+    });
+  });
+
+  it('upsertVariable updates or creates variables across active environment, globals, and collection scopes', async () => {
+    const env = await repo.createEnvironment('Dev');
+    await repo.setActiveEnvironmentId(env.id);
+    const col = await repo.createCollection('Vars Col');
+
+    expect(
+      await repo.upsertVariable({
+        scope: 'environment',
+        key: 'token',
+        value: 'env-secret',
+        secret: true,
+      }),
+    ).toBe(true);
+    expect(
+      await repo.upsertVariable({
+        scope: 'globals',
+        key: 'globalHost',
+        value: 'https://g.local',
+      }),
+    ).toBe(true);
+    expect(
+      await repo.upsertVariable({
+        scope: 'collection',
+        collectionId: col.id,
+        key: 'colKey',
+        value: 'col-val',
+        secret: true,
+      }),
+    ).toBe(true);
+
+    // Update existing key in place
+    expect(
+      await repo.upsertVariable({
+        scope: 'environment',
+        key: 'token',
+        value: 'env-secret-2',
+        secret: true,
+      }),
+    ).toBe(true);
+
+    const loadedEnv = await repo.getEnvironment(env.id);
+    expect(loadedEnv?.variables).toHaveLength(1);
+    expect(loadedEnv?.variables[0].value).toBe('env-secret-2');
+    expect(loadedEnv?.variables[0].secret).toBe(true);
+
+    const loadedGlobals = await repo.getGlobals();
+    expect(loadedGlobals.find((v) => v.key === 'globalHost')?.value).toBe('https://g.local');
+
+    const loadedCol = await repo.getCollection(col.id);
+    expect(loadedCol?.variables.find((v) => v.key === 'colKey')?.value).toBe('col-val');
+    expect(loadedCol?.variables.find((v) => v.key === 'colKey')?.secret).toBe(true);
+  });
+
+  it('moveCollectionItem reorders within folder, moves into folder, moves across collections, and rejects folder cycles', async () => {
+    const colA = await repo.createCollection('Col A');
+    const colB = await repo.createCollection('Col B');
+    const f1 = await repo.createFolder(colA.id, 'F1');
+    const fChild = await repo.createFolder(colA.id, 'FChild', f1.id);
+
+    const r1 = createDefaultRequest('r1', 'Req 1');
+    const r2 = createDefaultRequest('r2', 'Req 2');
+    await repo.saveRequestToCollection(colA.id, r1);
+    await repo.saveRequestToCollection(colA.id, r2);
+
+    // Reorder r2 before r1 at root
+    expect(
+      await repo.moveCollectionItem(
+        { collectionId: colA.id, itemId: r2.id },
+        { collectionId: colA.id, beforeItemId: r1.id },
+      ),
+    ).toBe(true);
+    let loadedA = (await repo.getCollection(colA.id))!;
+    expect(loadedA.items.map((i) => i.id)).toEqual([f1.id, r2.id, r1.id]);
+
+    // Move r2 into f1
+    expect(
+      await repo.moveCollectionItem(
+        { collectionId: colA.id, itemId: r2.id },
+        { collectionId: colA.id, targetFolderId: f1.id },
+      ),
+    ).toBe(true);
+    loadedA = (await repo.getCollection(colA.id))!;
+    expect(repo.findRequest(loadedA, r2.id)?.folderId).toBe(f1.id);
+
+    // Reject dropping f1 into itself or its descendant fChild
+    expect(
+      await repo.moveCollectionItem(
+        { collectionId: colA.id, itemId: f1.id },
+        { collectionId: colA.id, targetFolderId: f1.id },
+      ),
+    ).toBe(false);
+    expect(
+      await repo.moveCollectionItem(
+        { collectionId: colA.id, itemId: f1.id },
+        { collectionId: colA.id, targetFolderId: fChild.id },
+      ),
+    ).toBe(false);
+
+    // Move r1 across collections into colB
+    expect(
+      await repo.moveCollectionItem(
+        { collectionId: colA.id, itemId: r1.id },
+        { collectionId: colB.id },
+      ),
+    ).toBe(true);
+    loadedA = (await repo.getCollection(colA.id))!;
+    const loadedB = (await repo.getCollection(colB.id))!;
+    expect(repo.findRequest(loadedA, r1.id)).toBeUndefined();
+    expect(repo.findRequest(loadedB, r1.id)?.request.name).toBe('Req 1');
+  });
 });

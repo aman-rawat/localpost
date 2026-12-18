@@ -2,7 +2,7 @@
   "name": "localpost",
   "displayName": "LocalPost API Client",
   "description": "100% local-only Postman-style HTTP API client inside VS Code. No cloud accounts, no sync servers, no telemetry.",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "publisher": "amanrwt99",
   "icon": "media/icon.png",
   "repository": {
@@ -36,7 +36,9 @@
     "graphql"
   ],
   "main": "./dist/extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "workspaceContains:.localpost/**"
+  ],
   "contributes": {
     "viewsContainers": {
       "activitybar": [
@@ -63,6 +65,16 @@
         }
       ]
     },
+    "viewsWelcome": [
+      {
+        "view": "localpost.collections",
+        "contents": "No local collections yet. Everything stays 100% local in your workspace.\n[New Request](command:localpost.newRequest)\n[Import Postman JSON](command:localpost.importPostman)\n[Import cURL](command:localpost.importCurl)"
+      },
+      {
+        "view": "localpost.history",
+        "contents": "Sent requests will appear here automatically.\n[New Request](command:localpost.newRequest)"
+      }
+    ],
     "commands": [
       {
         "command": "localpost.newRequest",
@@ -210,10 +222,33 @@
         "title": "Refresh",
         "category": "LocalPost",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "localpost.editCollectionSettings",
+        "title": "Configure Auth & Variables",
+        "category": "LocalPost",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "localpost.searchRequests",
+        "title": "Search Requests",
+        "category": "LocalPost",
+        "icon": "$(search)"
+      },
+      {
+        "command": "localpost.switchEnvironment",
+        "title": "Switch Active Environment",
+        "category": "LocalPost",
+        "icon": "$(symbol-variable)"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "command": "localpost.searchRequests",
+          "when": "view == localpost.collections",
+          "group": "navigation@0"
+        },
         {
           "command": "localpost.newRequest",
           "when": "view == localpost.collections",
@@ -295,6 +330,11 @@
           "command": "localpost.exportPostmanCollection",
           "when": "view == localpost.collections && viewItem == collection",
           "group": "2_run@2"
+        },
+        {
+          "command": "localpost.editCollectionSettings",
+          "when": "view == localpost.collections && (viewItem == collection || viewItem == folder)",
+          "group": "2_run@3"
         },
         {
           "command": "localpost.copyAsCurl",

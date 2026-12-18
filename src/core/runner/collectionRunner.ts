@@ -18,15 +18,19 @@ export interface CollectionRunOptions {
   enableScripts?: boolean;
   scriptTimeoutMs?: number;
   maxResponseSizeBytes?: number;
+  filterRequestIds?: string[];
   signal?: AbortSignal;
   onProgress?: (summary: CollectionRunSummary) => void;
 }
 
 interface FlattenedRequest {
   request: ApiRequest;
+  folderId?: string;
   folderPath: string[];
   inheritedAuth: AuthConfig;
 }
+
+const MAX_RUNNER_PREVIEW_CHARS = 200_000;
 
 export function collectRequestsForRun(
   collection: Collection,
@@ -39,26 +43,30 @@ export function collectRequestsForRun(
 
   const flatten = (
     nodes: CollectionItem[],
+    currentFolderId: string | undefined,
     folderPath: string[],
     auth: AuthConfig,
   ): FlattenedRequest[] => {
     const acc: FlattenedRequest[] = [];
     for (const node of nodes) {
       if (node.type === 'request') {
-        acc.push({ request: node.request, folderPath, inheritedAuth: auth });
+        acc.push({
+          request: node.request,
+          folderId: currentFolderId,
+          folderPath,
+          inheritedAuth: auth,
+        });
       } else {
         const nextAuth =
-          node.auth && node.auth.type !== 'inherit' && node.auth.type !== 'none'
-            ? node.auth
-            : auth;
-        acc.push(...flatten(node.items, [...folderPath, node.name], nextAuth));
+          node.auth && node.auth.type !== 'inherit' ? node.auth : auth;
+        acc.push(...flatten(node.items, node.id, [...folderPath, node.name], nextAuth));
       }
     }
     return acc;
   };
 
   if (!folderId) {
-    return { items: flatten(collection.items, [], baseAuth) };
+    return { items: flatten(collection.items, undefined, [], baseAuth) };
   }
 
   const findFolder = (
@@ -69,13 +77,11 @@ export function collectRequestsForRun(
     for (const node of nodes) {
       if (node.type === 'folder') {
         const nextAuth =
-          node.auth && node.auth.type !== 'inherit' && node.auth.type !== 'none'
-            ? node.auth
-            : auth;
+          node.auth && node.auth.type !== 'inherit' ? node.auth : auth;
         if (node.id === folderId) {
           return {
             folderName: node.name,
-            items: flatten(node.items, [...prefix, node.name], nextAuth),
+            items: flatten(node.items, node.id, [...prefix, node.name], nextAuth),
           };
         }
         const nested = findFolder(node.items, [...prefix, node.name], nextAuth);
@@ -100,7 +106,15 @@ export async function runCollection(
     throw new Error(`Collection ${options.collectionId} not found`);
   }
 
-  const { items, folderName } = collectRequestsForRun(collection, options.folderId);
+  const collected = collectRequestsForRun(collection, options.folderId);
+  const filterSet =
+    options.filterRequestIds && options.filterRequestIds.length > 0
+      ? new Set(options.filterRequestIds)
+      : undefined;
+  const items = filterSet
+    ? collected.items.filter((entry) => filterSet.has(entry.request.id))
+    : collected.items;
+  const folderName = collected.folderName;
 
   const summary: CollectionRunSummary = {
     runId: crypto.randomUUID(),
@@ -146,9 +160,16 @@ export async function runCollection(
 
       const passedTests = res.testResults.filter((t) => t.passed).length;
       const failedTests = res.testResults.filter((t) => !t.passed).length;
+      const bodyPreview = res.isBinary
+        ? `[Binary response: ${res.contentType || 'application/octet-stream'}, ${res.sizeBytes} bytes]`
+        : res.bodyText.length > MAX_RUNNER_PREVIEW_CHARS
+          ? `${res.bodyText.slice(0, MAX_RUNNER_PREVIEW_CHARS)}\n... (truncated)`
+          : res.bodyText;
+
       itemResult = {
         requestId: entry.request.id,
         requestName: entry.request.name,
+        folderId: entry.folderId,
         folderPath: entry.folderPath,
         method: entry.request.method,
         url: res.finalUrl,
@@ -160,6 +181,11 @@ export async function runCollection(
         failedTests,
         testResults: res.testResults,
         error: res.scriptError,
+        responseBodyPreview: bodyPreview,
+        responseContentType: res.contentType,
+        responseHeaders: res.headers,
+        sentHeaders: res.sentHeaders,
+        consoleLogs: res.consoleLogs,
       };
       summary.totalTests += res.testResults.length;
       summary.passedTests += passedTests;
@@ -175,6 +201,7 @@ export async function runCollection(
       itemResult = {
         requestId: entry.request.id,
         requestName: entry.request.name,
+        folderId: entry.folderId,
         folderPath: entry.folderPath,
         method: entry.request.method,
         url: entry.request.url,

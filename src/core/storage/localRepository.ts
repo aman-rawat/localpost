@@ -184,6 +184,19 @@ export class LocalRepository {
 
   // ---------- Collections ----------
 
+  private collectionSecretScope(collectionId: string): string {
+    return `col:${collectionId}`;
+  }
+
+  private async readCollectionRaw(collectionId: string): Promise<Collection | undefined> {
+    const filePath = this.collectionPath(collectionId);
+    const res = await readJsonSafe<Collection | null>(filePath, null);
+    if (res.corruptedBackupPath && this.onCorruptFile) {
+      this.onCorruptFile(res.corruptedBackupPath);
+    }
+    return res.data ?? undefined;
+  }
+
   async listCollections(): Promise<Collection[]> {
     await fs.mkdir(this.collectionsDir(), { recursive: true });
     const files = await fs.readdir(this.collectionsDir());
@@ -194,6 +207,10 @@ export class LocalRepository {
       const fullPath = path.join(this.collectionsDir(), file);
       const col = await this.readSafe<Collection | null>(fullPath, null);
       if (col && col.id && col.name) {
+        col.variables = await this.hydrateVariables(
+          this.collectionSecretScope(col.id),
+          col.variables ?? [],
+        );
         collections.push(col);
       }
     }
@@ -202,12 +219,13 @@ export class LocalRepository {
   }
 
   async getCollection(collectionId: string): Promise<Collection | undefined> {
-    const filePath = this.collectionPath(collectionId);
-    const res = await readJsonSafe<Collection | null>(filePath, null);
-    if (res.corruptedBackupPath && this.onCorruptFile) {
-      this.onCorruptFile(res.corruptedBackupPath);
-    }
-    return res.data ?? undefined;
+    const col = await this.readCollectionRaw(collectionId);
+    if (!col) return undefined;
+    col.variables = await this.hydrateVariables(
+      this.collectionSecretScope(col.id),
+      col.variables ?? [],
+    );
+    return col;
   }
 
   async createCollection(name: string, description = ''): Promise<Collection> {
@@ -228,17 +246,142 @@ export class LocalRepository {
 
   async saveCollection(collection: Collection): Promise<void> {
     const filePath = this.collectionPath(collection.id);
+    const scope = this.collectionSecretScope(collection.id);
     await this.queue.enqueue(filePath, async () => {
-      collection.updatedAt = new Date().toISOString();
-      await writeJsonAtomic(filePath, collection);
+      const previous = await this.readSafe<Collection | null>(filePath, null);
+      const prevSecretIds = new Set(
+        (previous?.variables ?? []).filter((v) => v.secret).map((v) => v.id),
+      );
+      const nextVars = collection.variables ?? [];
+      const nextSecretIds = new Set(
+        nextVars.filter((v) => v.secret).map((v) => v.id),
+      );
+
+      for (const removedId of prevSecretIds) {
+        if (!nextSecretIds.has(removedId)) {
+          await this.secrets.delete(this.secretKey(scope, removedId));
+        }
+      }
+
+      const sanitizedVars = await this.extractSecrets(scope, nextVars);
+      const toPersist: Collection = {
+        ...collection,
+        variables: sanitizedVars,
+        updatedAt: new Date().toISOString(),
+      };
+      collection.updatedAt = toPersist.updatedAt;
+      await writeJsonAtomic(filePath, toPersist);
     });
     this.emit('collections');
+  }
+
+  async updateCollectionSettings(
+    collectionId: string,
+    patch: {
+      name?: string;
+      description?: string;
+      auth: AuthConfig;
+      variables: VariableItem[];
+    },
+  ): Promise<Collection | undefined> {
+    const filePath = this.collectionPath(collectionId);
+    const scope = this.collectionSecretScope(collectionId);
+    let updated: Collection | undefined;
+
+    await this.queue.enqueue(filePath, async () => {
+      const existing = await this.readCollectionRaw(collectionId);
+      if (!existing) return;
+
+      const prevSecretIds = new Set(
+        (existing.variables ?? []).filter((v) => v.secret).map((v) => v.id),
+      );
+      const nextSecretIds = new Set(
+        patch.variables.filter((v) => v.secret).map((v) => v.id),
+      );
+      for (const removedId of prevSecretIds) {
+        if (!nextSecretIds.has(removedId)) {
+          await this.secrets.delete(this.secretKey(scope, removedId));
+        }
+      }
+
+      const sanitizedVars = await this.extractSecrets(scope, patch.variables);
+      const nextCol: Collection = {
+        ...existing,
+        name: patch.name !== undefined ? patch.name.trim() || existing.name : existing.name,
+        description: patch.description !== undefined ? patch.description : existing.description,
+        auth: structuredClone(patch.auth),
+        variables: sanitizedVars,
+        updatedAt: new Date().toISOString(),
+      };
+      await writeJsonAtomic(filePath, nextCol);
+      updated = {
+        ...nextCol,
+        variables: structuredClone(patch.variables),
+      };
+    });
+
+    if (updated) {
+      this.emit('collections');
+    }
+    return updated;
+  }
+
+  async updateFolderAuth(
+    collectionId: string,
+    folderId: string,
+    auth: AuthConfig,
+  ): Promise<boolean> {
+    const filePath = this.collectionPath(collectionId);
+    let changed = false;
+    await this.queue.enqueue(filePath, async () => {
+      const col = await this.readCollectionRaw(collectionId);
+      if (!col) return;
+      const folder = findFolderById(col.items, folderId);
+      if (!folder) return;
+      folder.auth = structuredClone(auth);
+      col.updatedAt = new Date().toISOString();
+      await writeJsonAtomic(filePath, col);
+      changed = true;
+    });
+    if (changed) {
+      this.emit('collections');
+    }
+    return changed;
+  }
+
+  getFolderWithParentAuth(
+    collection: Collection,
+    folderId: string,
+  ): { folder: FolderItem; parentAuth: AuthConfig } | undefined {
+    const walk = (
+      items: CollectionItem[],
+      inheritedAuth: AuthConfig,
+    ): { folder: FolderItem; parentAuth: AuthConfig } | undefined => {
+      for (const item of items) {
+        if (item.type === 'folder') {
+          if (item.id === folderId) {
+            return { folder: item, parentAuth: inheritedAuth };
+          }
+          const nextAuth =
+            item.auth && item.auth.type !== 'inherit' ? item.auth : inheritedAuth;
+          const nested = walk(item.items, nextAuth);
+          if (nested) return nested;
+        }
+      }
+      return undefined;
+    };
+
+    const baseAuth: AuthConfig =
+      collection.auth && collection.auth.type !== 'inherit'
+        ? collection.auth
+        : { type: 'none' };
+    return walk(collection.items, baseAuth);
   }
 
   async renameCollection(collectionId: string, newName: string): Promise<void> {
     const filePath = this.collectionPath(collectionId);
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) return;
       col.name = newName.trim() || col.name;
       col.updatedAt = new Date().toISOString();
@@ -255,6 +398,10 @@ export class LocalRepository {
       ...structuredClone(original),
       id: crypto.randomUUID(),
       name: `${original.name} (Copy)`,
+      variables: (original.variables ?? []).map((v) => ({
+        ...v,
+        id: crypto.randomUUID(),
+      })),
       items: reIdItems(structuredClone(original.items)),
       createdAt: now,
       updatedAt: now,
@@ -265,7 +412,16 @@ export class LocalRepository {
 
   async deleteCollection(collectionId: string): Promise<void> {
     const filePath = this.collectionPath(collectionId);
+    const scope = this.collectionSecretScope(collectionId);
     await this.queue.enqueue(filePath, async () => {
+      const existing = await this.readSafe<Collection | null>(filePath, null);
+      if (existing) {
+        for (const v of existing.variables ?? []) {
+          if (v.secret) {
+            await this.secrets.delete(this.secretKey(scope, v.id));
+          }
+        }
+      }
       try {
         await fs.unlink(filePath);
       } catch {
@@ -289,7 +445,7 @@ export class LocalRepository {
     };
     const filePath = this.collectionPath(collectionId);
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) {
         throw new Error(`Collection ${collectionId} not found`);
       }
@@ -318,7 +474,7 @@ export class LocalRepository {
     let savedItem!: RequestItem;
 
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) {
         throw new Error(`Collection ${collectionId} not found`);
       }
@@ -358,7 +514,7 @@ export class LocalRepository {
   ): Promise<void> {
     const filePath = this.collectionPath(collectionId);
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) return;
       const folder = findFolderById(col.items, folderId);
       if (!folder) return;
@@ -376,7 +532,7 @@ export class LocalRepository {
   ): Promise<void> {
     const filePath = this.collectionPath(collectionId);
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) return;
       const item = findRequestItemById(col.items, requestId);
       if (!item) return;
@@ -395,7 +551,7 @@ export class LocalRepository {
     let duplicated: ApiRequest | undefined;
 
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) return;
       const container = findParentList(col.items, requestId);
       if (!container) return;
@@ -434,7 +590,7 @@ export class LocalRepository {
     let duplicated: FolderItem | undefined;
 
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) return;
       const container = findParentList(col.items, folderId);
       if (!container) return;
@@ -465,13 +621,122 @@ export class LocalRepository {
   async deleteItem(collectionId: string, itemId: string): Promise<void> {
     const filePath = this.collectionPath(collectionId);
     await this.queue.enqueue(filePath, async () => {
-      const col = await this.getCollection(collectionId);
+      const col = await this.readCollectionRaw(collectionId);
       if (!col) return;
       removeItemById(col.items, itemId);
       col.updatedAt = new Date().toISOString();
       await writeJsonAtomic(filePath, col);
     });
     this.emit('collections');
+  }
+
+  async moveCollectionItem(
+    source: { collectionId: string; itemId: string },
+    target: { collectionId: string; targetFolderId?: string; beforeItemId?: string },
+  ): Promise<boolean> {
+    if (source.collectionId === target.collectionId) {
+      if (source.itemId === target.targetFolderId || source.itemId === target.beforeItemId) {
+        return false;
+      }
+      const filePath = this.collectionPath(source.collectionId);
+      let moved = false;
+      await this.queue.enqueue(filePath, async () => {
+        const col = await this.readCollectionRaw(source.collectionId);
+        if (!col) return;
+
+        const sourceParent = findParentList(col.items, source.itemId);
+        if (!sourceParent) return;
+        const sourceIdx = sourceParent.findIndex((i) => i.id === source.itemId);
+        if (sourceIdx === -1) return;
+        const item = sourceParent[sourceIdx];
+
+        if (item.type === 'folder') {
+          if (
+            target.targetFolderId &&
+            (target.targetFolderId === item.id || containsItemId(item.items, target.targetFolderId))
+          ) {
+            return;
+          }
+          if (
+            target.beforeItemId &&
+            (target.beforeItemId === item.id || containsItemId(item.items, target.beforeItemId))
+          ) {
+            return;
+          }
+        }
+
+        const destList = target.targetFolderId
+          ? findFolderById(col.items, target.targetFolderId)?.items
+          : col.items;
+        if (!destList) return;
+
+        sourceParent.splice(sourceIdx, 1);
+
+        if (target.beforeItemId) {
+          const destIdx = destList.findIndex((i) => i.id === target.beforeItemId);
+          if (destIdx !== -1) {
+            destList.splice(destIdx, 0, item);
+          } else {
+            destList.push(item);
+          }
+        } else {
+          destList.push(item);
+        }
+
+        col.updatedAt = new Date().toISOString();
+        await writeJsonAtomic(filePath, col);
+        moved = true;
+      });
+      if (moved) this.emit('collections');
+      return moved;
+    }
+
+    // Cross-collection move: lock in deterministic sorted collection-ID order to avoid deadlock
+    const [firstId, secondId] =
+      source.collectionId < target.collectionId
+        ? [source.collectionId, target.collectionId]
+        : [target.collectionId, source.collectionId];
+    let moved = false;
+
+    await this.queue.enqueue(this.collectionPath(firstId), async () => {
+      await this.queue.enqueue(this.collectionPath(secondId), async () => {
+        const srcCol = await this.readCollectionRaw(source.collectionId);
+        const dstCol = await this.readCollectionRaw(target.collectionId);
+        if (!srcCol || !dstCol) return;
+
+        const sourceParent = findParentList(srcCol.items, source.itemId);
+        if (!sourceParent) return;
+        const sourceIdx = sourceParent.findIndex((i) => i.id === source.itemId);
+        if (sourceIdx === -1) return;
+
+        const destList = target.targetFolderId
+          ? findFolderById(dstCol.items, target.targetFolderId)?.items
+          : dstCol.items;
+        if (!destList) return;
+
+        const [item] = sourceParent.splice(sourceIdx, 1);
+        if (target.beforeItemId) {
+          const destIdx = destList.findIndex((i) => i.id === target.beforeItemId);
+          if (destIdx !== -1) {
+            destList.splice(destIdx, 0, item);
+          } else {
+            destList.push(item);
+          }
+        } else {
+          destList.push(item);
+        }
+
+        const now = new Date().toISOString();
+        srcCol.updatedAt = now;
+        dstCol.updatedAt = now;
+        await writeJsonAtomic(this.collectionPath(source.collectionId), srcCol);
+        await writeJsonAtomic(this.collectionPath(target.collectionId), dstCol);
+        moved = true;
+      });
+    });
+
+    if (moved) this.emit('collections');
+    return moved;
   }
 
   findRequest(collection: Collection, requestId: string): FoundRequestResult | undefined {
@@ -494,7 +759,7 @@ export class LocalRepository {
         }
         if (item.type === 'folder') {
           const nextAuth =
-            item.auth && item.auth.type !== 'inherit' && item.auth.type !== 'none'
+            item.auth && item.auth.type !== 'inherit'
               ? item.auth
               : inheritedAuth;
           const found = walk(
@@ -819,6 +1084,68 @@ export class LocalRepository {
     }
   }
 
+  async upsertVariable(params: {
+    scope: 'environment' | 'globals' | 'collection';
+    collectionId?: string;
+    key: string;
+    value: string;
+    secret?: boolean;
+  }): Promise<boolean> {
+    const key = params.key.trim();
+    if (!key) return false;
+
+    const applyUpsert = (vars: VariableItem[]): void => {
+      const existing = vars.find((v) => v.key === key);
+      if (existing) {
+        existing.value = params.value;
+        existing.enabled = true;
+        if (params.secret !== undefined) {
+          existing.secret = params.secret;
+        }
+      } else {
+        vars.push({
+          id: crypto.randomUUID(),
+          key,
+          value: params.value,
+          enabled: true,
+          secret: Boolean(params.secret),
+        });
+      }
+    };
+
+    if (params.scope === 'environment') {
+      const activeId = await this.getActiveEnvironmentId();
+      if (!activeId) return false;
+      const env = await this.getEnvironment(activeId);
+      if (!env) return false;
+      applyUpsert(env.variables);
+      await this.saveEnvironment(env);
+      return true;
+    }
+
+    if (params.scope === 'globals') {
+      const globals = await this.getGlobals();
+      applyUpsert(globals);
+      await this.saveGlobals(globals);
+      return true;
+    }
+
+    if (params.scope === 'collection') {
+      if (!params.collectionId) return false;
+      const col = await this.getCollection(params.collectionId);
+      if (!col) return false;
+      const nextVars = structuredClone(col.variables ?? []);
+      applyUpsert(nextVars);
+      await this.updateCollectionSettings(col.id, {
+        auth: col.auth,
+        variables: nextVars,
+      });
+      return true;
+    }
+
+    return false;
+  }
+
   private async extractSecrets(
     scope: string,
     variables: VariableItem[],
@@ -954,6 +1281,16 @@ function removeItemById(items: CollectionItem[], targetId: string): boolean {
   }
   for (const item of items) {
     if (item.type === 'folder' && removeItemById(item.items, targetId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function containsItemId(items: CollectionItem[], targetId: string): boolean {
+  for (const item of items) {
+    if (item.id === targetId) return true;
+    if (item.type === 'folder' && containsItemId(item.items, targetId)) {
       return true;
     }
   }
