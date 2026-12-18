@@ -1089,12 +1089,28 @@ export const RequestWorkbench: React.FC = () => {
             loading={sending}
             response={response}
             error={requestError}
+            wordWrap={responseWordWrap}
+            onToggleWordWrap={() => {
+              const nextWrap = !responseWordWrap;
+              setResponseWordWrap(nextWrap);
+              postToHost({
+                type: 'saveUiPreferences',
+                preferences: { responseWordWrap: nextWrap },
+              });
+            }}
             onCopyBody={(text) =>
               postToHost({ type: 'copyText', text, label: 'response body' })
             }
+            onCopyText={(text, label) => postToHost({ type: 'copyText', text, label })}
             onSaveBody={(content, isBase64, suggestedExt) =>
               postToHost({ type: 'saveResponseToFile', content, isBase64, suggestedExt })
             }
+            onOpenInEditor={(content, language) =>
+              postToHost({ type: 'openResponseInEditor', content, language })
+            }
+            hasActiveEnvironment={Boolean(activeEnvironmentId)}
+            collectionId={context.collectionId}
+            onUpsertVariable={(payload) => postToHost({ type: 'upsertVariable', ...payload })}
             onDisableSslAndRetry={() => {
               const updated: ApiRequest = {
                 ...request,
