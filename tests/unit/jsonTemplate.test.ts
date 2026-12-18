@@ -48,4 +48,13 @@ describe('jsonTemplate', () => {
     expect(beautifyJsonTemplate('{"a": 1,}')).toBeNull();
     expect(beautifyJsonTemplate('')).toBeNull();
   });
+
+  it('reports accurate original column after an unquoted {{var}} on the same line', () => {
+    // Line 1: {"a": {{x}}, } -> trailing '}' at column 14 (1-based)
+    const input = '{"a": {{x}}, }';
+    const res = validateJsonTemplate(input);
+    expect(res.valid).toBe(false);
+    expect(res.line).toBe(1);
+    expect(res.column).toBe(14);
+  });
 });

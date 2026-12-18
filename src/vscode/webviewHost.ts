@@ -147,7 +147,7 @@ export class WebviewPanelManager implements vscode.Disposable {
 
     if (this.environmentPanel) {
       this.environmentPanel.reveal(vscode.ViewColumn.Active);
-      await this.pushEnvironmentsState(this.environmentPanel, selectedId);
+      await this.pushEnvironmentsState(this.environmentPanel, selectedId, true);
       return this.environmentPanel;
     }
 
@@ -172,28 +172,28 @@ export class WebviewPanelManager implements vscode.Disposable {
 
     panel.webview.onDidReceiveMessage(async (msg: WebviewToHostMessage) => {
       if (msg.type === 'ready') {
-        await this.pushEnvironmentsState(panel, this.environmentSelectedId);
+        await this.pushEnvironmentsState(panel, this.environmentSelectedId, true);
       } else if (msg.type === 'saveEnvironment') {
         await this.repository.saveEnvironment(msg.environment);
         this.environmentSelectedId = msg.environment.id;
-        await this.pushEnvironmentsState(panel, msg.environment.id);
+        await this.pushEnvironmentsState(panel, msg.environment.id, false);
         this.post(panel, { type: 'toast', level: 'info', message: `Saved environment "${msg.environment.name}"` });
       } else if (msg.type === 'createEnvironment') {
         const created = await this.repository.createEnvironment(msg.name);
         this.environmentSelectedId = created.id;
-        await this.pushEnvironmentsState(panel, created.id);
+        await this.pushEnvironmentsState(panel, created.id, true);
       } else if (msg.type === 'deleteEnvironment') {
         await this.repository.deleteEnvironment(msg.environmentId);
         this.environmentSelectedId = 'globals';
-        await this.pushEnvironmentsState(panel, 'globals');
+        await this.pushEnvironmentsState(panel, 'globals', true);
       } else if (msg.type === 'saveGlobals') {
         await this.repository.saveGlobals(msg.variables);
         this.environmentSelectedId = 'globals';
-        await this.pushEnvironmentsState(panel, 'globals');
+        await this.pushEnvironmentsState(panel, 'globals', false);
         this.post(panel, { type: 'toast', level: 'info', message: 'Saved global variables' });
       } else if (msg.type === 'setActiveEnvironment') {
         await this.repository.setActiveEnvironmentId(msg.environmentId);
-        await this.pushEnvironmentsState(panel, this.environmentSelectedId);
+        await this.pushEnvironmentsState(panel, this.environmentSelectedId, false);
       }
     });
 
@@ -952,6 +952,7 @@ export class WebviewPanelManager implements vscode.Disposable {
   private async pushEnvironmentsState(
     panel: vscode.WebviewPanel,
     selectedId: string | 'globals',
+    forceSelect = false,
   ): Promise<void> {
     const [environments, globals, activeEnvironmentId] = await Promise.all([
       this.repository.listEnvironments(),
@@ -964,6 +965,7 @@ export class WebviewPanelManager implements vscode.Disposable {
       globals,
       activeEnvironmentId,
       selectedId,
+      forceSelect,
     });
   }
 

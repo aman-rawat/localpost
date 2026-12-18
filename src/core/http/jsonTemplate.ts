@@ -87,17 +87,9 @@ function extractErrorLocation(
   original: string,
   tokens: MaskedTemplate['tokens'],
 ): { line?: number; column?: number } {
-  const lineColMatch = /line\s+(\d+)\s+column\s+(\d+)/i.exec(message);
-  if (lineColMatch) {
-    return {
-      line: Number(lineColMatch[1]),
-      column: Number(lineColMatch[2]),
-    };
-  }
-
   const posMatch = /position\s+(\d+)/i.exec(message);
   if (posMatch) {
-    let maskedPos = Number(posMatch[1]);
+    const maskedPos = Number(posMatch[1]);
     let adjustment = 0;
     for (const tok of tokens) {
       const tokStartInMasked = tok.startInOriginal + adjustment;
@@ -109,6 +101,14 @@ function extractErrorLocation(
     }
     const origOffset = Math.max(0, maskedPos - adjustment);
     return offsetToLineCol(original, origOffset);
+  }
+
+  const lineColMatch = /line\s+(\d+)\s+column\s+(\d+)/i.exec(message);
+  if (lineColMatch) {
+    return {
+      line: Number(lineColMatch[1]),
+      column: Number(lineColMatch[2]),
+    };
   }
 
   // Fallback: detect trailing comma or end-of-input line

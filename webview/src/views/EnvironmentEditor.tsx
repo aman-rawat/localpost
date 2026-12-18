@@ -1,6 +1,7 @@
 import React from 'react';
 import { Environment, VariableItem } from '../../../src/shared/types';
 import { postToHost, subscribeHostMessages } from '../vscodeApi';
+import { resolveNextEnvSelection } from './envSelection';
 
 function makeVarId(): string {
   return `var-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -32,7 +33,8 @@ export const EnvironmentEditor: React.FC = () => {
   isDirtyRef.current = isDirty;
   const initializedRef = React.useRef(false);
   initializedRef.current = initialized;
-  const deferredSelectIdRef = React.useRef<string | 'globals' | null>(null);
+  const selectedIdRef = React.useRef<string | 'globals'>('globals');
+  selectedIdRef.current = selectedId;
 
   const loadSelection = React.useCallback(
     (id: string | 'globals', envs: Environment[], globs: VariableItem[]) => {
@@ -64,11 +66,18 @@ export const EnvironmentEditor: React.FC = () => {
         setGlobals(msg.globals);
         setActiveEnvironmentId(msg.activeEnvironmentId);
         // Preserve user's unsaved draft when a background broadcastSyncState fires
-        if (!initializedRef.current || !isDirtyRef.current) {
+        if (!initializedRef.current || !isDirtyRef.current || msg.forceSelect) {
+          const targetId = resolveNextEnvSelection({
+            initialized: initializedRef.current,
+            currentSelectedId: selectedIdRef.current,
+            incomingSelectedId: msg.selectedId,
+            forceSelect: msg.forceSelect,
+            environments: msg.environments,
+          });
           setInitialized(true);
-          const targetId = deferredSelectIdRef.current ?? msg.selectedId;
-          deferredSelectIdRef.current = null;
-          loadSelection(targetId, msg.environments, msg.globals);
+          if (!isDirtyRef.current || msg.forceSelect) {
+            loadSelection(targetId, msg.environments, msg.globals);
+          }
         }
       } else if (msg.type === 'toast') {
         setToast({ level: msg.level, message: msg.message });
@@ -139,14 +148,12 @@ export const EnvironmentEditor: React.FC = () => {
     setPendingSwitch(null);
 
     if (saveFirst) {
-      if (action.kind === 'select') {
-        deferredSelectIdRef.current = action.id;
-      }
       handleSave();
       if (action.kind === 'create') {
         postToHost({ type: 'createEnvironment', name: action.name });
         setNewEnvName('');
       } else {
+        selectedIdRef.current = action.id;
         loadSelection(action.id, environments, globals);
       }
       return;

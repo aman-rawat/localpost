@@ -392,6 +392,7 @@ export type HostToWebviewMessage =
       globals: VariableItem[];
       activeEnvironmentId: string | null;
       selectedId: string | 'globals';
+      forceSelect?: boolean;
     }
   | {
       type: 'initCookies';

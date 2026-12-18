@@ -1,5 +1,6 @@
 import React from 'react';
 import { HttpResponseData } from '../../../src/shared/types';
+import { buildJsonFindSegments } from '../../../src/core/http/responseHighlight';
 import { JsonTreeView } from './JsonTreeView';
 
 interface ResponseViewerProps {
@@ -861,49 +862,22 @@ function renderHighlightedJsonLine(
   matchCounter: { current: number },
   activeMatchIdx: number,
 ): React.ReactNode[] {
-  const tokenRx =
-    /("(?:\\u[a-fA-F0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g;
-  const parts: React.ReactNode[] = [];
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-  let keyIdx = 0;
-
-  while ((match = tokenRx.exec(lineText)) !== null) {
-    if (match.index > lastIdx) {
-      parts.push(
-        <React.Fragment key={keyIdx++}>
-          {renderPlainWithFind(
-            lineText.slice(lastIdx, match.index),
-            query,
-            matchCounter,
-            activeMatchIdx,
-          )}
-        </React.Fragment>,
+  const segments = buildJsonFindSegments(lineText, query, matchCounter, activeMatchIdx);
+  return segments.map((seg, idx) => {
+    const content =
+      seg.matchIndex !== undefined ? (
+        <mark className={`lp-find-match ${seg.isActiveMatch ? 'active' : ''}`}>
+          {seg.text}
+        </mark>
+      ) : (
+        seg.text
       );
-    }
-    const token = match[0];
-    let cls = 'json-number';
-    if (token.startsWith('"')) {
-      cls = match[2] ? 'json-key' : 'json-string';
-    } else if (token === 'true' || token === 'false') {
-      cls = 'json-boolean';
-    } else if (token === 'null') {
-      cls = 'json-null';
-    }
-    parts.push(
-      <span key={keyIdx++} className={cls}>
-        {renderPlainWithFind(token, query, matchCounter, activeMatchIdx)}
-      </span>,
+    return seg.cls ? (
+      <span key={idx} className={seg.cls}>
+        {content}
+      </span>
+    ) : (
+      <React.Fragment key={idx}>{content}</React.Fragment>
     );
-    lastIdx = match.index + token.length;
-  }
-
-  if (lastIdx < lineText.length) {
-    parts.push(
-      <React.Fragment key={keyIdx++}>
-        {renderPlainWithFind(lineText.slice(lastIdx), query, matchCounter, activeMatchIdx)}
-      </React.Fragment>,
-    );
-  }
-  return parts;
+  });
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { KeyValueItem, ResolvedVariableInfo } from '../../../src/shared/types';
-import { applyPathParamsToUrl } from '../../../src/core/http/urlParams';
+import { computeUrlPreview } from '../../../src/core/http/urlPreview';
 
 interface VariableUrlInputProps {
   value: string;
@@ -95,45 +95,10 @@ export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
     return found;
   }, [value, pathParams]);
 
-  const previewInfo = React.useMemo(() => {
-    if (!value.trim()) return null;
-    const hasPathParams = pathParams.some((p) => p.enabled && p.value.length > 0);
-    const hasVars = tokens.length > 0;
-    const hasQuery = value.includes('?');
-    if (!hasVars && !hasPathParams && !hasQuery) return null;
-
-    let hasSecret = false;
-    const resolveStr = (input: string, maskSecrets: boolean): string =>
-      input.replace(new RegExp(TOKEN_REGEX.source, 'g'), (full, rawName: string) => {
-        const name = rawName.trim();
-        if (DYNAMIC_NAMES.has(name)) return `<${name}>`;
-        const info = variableLookup[name];
-        if (!info) return full;
-        if (info.secret) {
-          hasSecret = true;
-          return maskSecrets ? '••••••' : info.value;
-        }
-        return info.value;
-      });
-
-    const resolvedPathParamsDisplay = pathParams.map((p) => ({
-      ...p,
-      value: resolveStr(p.value, true),
-    }));
-    const resolvedPathParamsActual = pathParams.map((p) => ({
-      ...p,
-      value: resolveStr(p.value, false),
-    }));
-
-    const displayUrl = applyPathParamsToUrl(resolveStr(value, true), resolvedPathParamsDisplay);
-    const actualUrl = applyPathParamsToUrl(resolveStr(value, false), resolvedPathParamsActual);
-
-    if (displayUrl === value && !hasVars && !hasPathParams) {
-      return null;
-    }
-
-    return { displayUrl, actualUrl, hasSecret };
-  }, [value, pathParams, tokens, variableLookup]);
+  const previewInfo = React.useMemo(
+    () => computeUrlPreview(value, pathParams, variableLookup),
+    [value, pathParams, variableLookup],
+  );
 
   const openPillEditor = (name: string): void => {
     if (DYNAMIC_NAMES.has(name)) return;
