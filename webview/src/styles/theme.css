@@ -210,7 +210,7 @@ textarea:focus {
 
 .lp-url-bar {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 6px;
 }
 
@@ -218,8 +218,13 @@ textarea:focus {
   font-weight: 700;
   font-family: var(--lp-mono);
   width: 104px;
+  height: 32px;
   flex-shrink: 0;
   cursor: pointer;
+}
+
+.lp-url-bar > button {
+  height: 32px;
 }
 
 .method-GET { color: var(--lp-green) !important; }
@@ -239,6 +244,7 @@ textarea:focus {
 
 .lp-url-input {
   width: 100%;
+  height: 32px;
   font-family: var(--lp-mono);
   font-size: 13px;
   padding: 6px 10px !important;
@@ -809,13 +815,7 @@ textarea:focus {
   min-width: 0;
 }
 
-/* Task 5: Variable pills, quick-edit popover, resolved URL preview, collection settings */
-.lp-url-meta-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
+/* Task 5: Variable pills, quick-edit popover, collection settings */
 .lp-var-pill-btn {
   font-size: 11px;
   cursor: pointer;
@@ -831,31 +831,6 @@ textarea:focus {
   width: 300px;
   max-height: none;
   overflow: visible;
-}
-
-.lp-url-preview {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  color: var(--lp-fg-muted);
-  min-width: 0;
-}
-
-.lp-url-preview-label {
-  flex-shrink: 0;
-  font-weight: 600;
-}
-
-.lp-url-preview-text {
-  font-family: var(--lp-mono);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  flex: 1;
-  min-width: 0;
-  color: var(--lp-fg);
-  opacity: 0.85;
 }
 
 .lp-settings-section {

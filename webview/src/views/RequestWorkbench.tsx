@@ -641,13 +641,6 @@ export const RequestWorkbench: React.FC = () => {
                 });
               }
             }}
-            onCopyResolvedUrl={(resolvedUrl, hasSecret) =>
-              postToHost({
-                type: 'copyText',
-                text: resolvedUrl,
-                label: hasSecret ? 'resolved URL (includes secret)' : 'resolved URL',
-              })
-            }
           />
 
           {sending ? (

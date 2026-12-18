@@ -1,6 +1,5 @@
 import React from 'react';
 import { KeyValueItem, ResolvedVariableInfo } from '../../../src/shared/types';
-import { computeUrlPreview } from '../../../src/core/http/urlPreview';
 
 interface VariableUrlInputProps {
   value: string;
@@ -21,7 +20,6 @@ interface VariableUrlInputProps {
     secret: boolean;
   }) => void;
   onOpenVariableEditor: (source: 'environment' | 'global' | 'collection') => void;
-  onCopyResolvedUrl: (url: string, hasSecret: boolean) => void;
 }
 
 const TOKEN_REGEX = /\{\{\s*([^{}\s]+)\s*\}\}/g;
@@ -48,7 +46,6 @@ export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
   collectionName,
   onUpsertVariable,
   onOpenVariableEditor,
-  onCopyResolvedUrl,
 }) => {
   const [editingVar, setEditingVar] = React.useState<string | null>(null);
   const [draftValue, setDraftValue] = React.useState('');
@@ -94,11 +91,6 @@ export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
     }
     return found;
   }, [value, pathParams]);
-
-  const previewInfo = React.useMemo(
-    () => computeUrlPreview(value, pathParams, variableLookup),
-    [value, pathParams, variableLookup],
-  );
 
   const openPillEditor = (name: string): void => {
     if (DYNAMIC_NAMES.has(name)) return;
@@ -166,11 +158,9 @@ export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
         placeholder="Enter URL (e.g. {{baseUrl}}/users) or paste a cURL command to auto-populate..."
         spellCheck={false}
       />
-      {(tokens.length > 0 || previewInfo) && (
-        <div className="lp-url-meta-row">
-          {tokens.length > 0 && (
-            <div className="lp-var-strip">
-              {tokens.map((name) => {
+      {tokens.length > 0 && (
+        <div className="lp-var-strip">
+          {tokens.map((name) => {
                 if (DYNAMIC_NAMES.has(name)) {
                   return (
                     <span key={name} className="lp-var-pill" title="Dynamic built-in variable">
@@ -302,31 +292,7 @@ export const VariableUrlInput: React.FC<VariableUrlInputProps> = ({
                     )}
                   </span>
                 );
-              })}
-            </div>
-          )}
-
-          {previewInfo && (
-            <div className="lp-url-preview">
-              <span className="lp-url-preview-label">Resolved:</span>
-              <span className="lp-url-preview-text" title={previewInfo.displayUrl}>
-                {previewInfo.displayUrl}
-              </span>
-              <button
-                type="button"
-                className="ghost"
-                style={{ fontSize: 11, padding: '1px 6px' }}
-                title={
-                  previewInfo.hasSecret
-                    ? 'Copy resolved URL (includes secret)'
-                    : 'Copy resolved URL'
-                }
-                onClick={() => onCopyResolvedUrl(previewInfo.actualUrl, previewInfo.hasSecret)}
-              >
-                Copy
-              </button>
-            </div>
-          )}
+          })}
         </div>
       )}
     </div>
