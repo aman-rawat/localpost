@@ -754,3 +754,48 @@ textarea:focus {
   font-weight: 700;
   margin-top: 2px;
 }
+
+/* Task 4: Bulk edit, draft rows, CodeEditor error bar, AuthEditor secret toggle */
+.lp-kv-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-kv-draft-row {
+  opacity: 0.72;
+}
+
+.lp-kv-draft-row:focus-within {
+  opacity: 1;
+}
+
+.lp-bulk-textarea {
+  width: 100%;
+  min-height: 140px;
+  font-family: var(--lp-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.lp-code-error-bar {
+  padding: 4px 10px;
+  font-family: var(--lp-mono);
+  font-size: 11px;
+  color: var(--lp-orange);
+  background: rgba(209, 134, 22, 0.14);
+  border-bottom: 1px solid rgba(209, 134, 22, 0.35);
+}
+
+.lp-secret-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lp-secret-field input {
+  flex: 1;
+  min-width: 0;
+}
