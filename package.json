@@ -2,9 +2,17 @@
   "name": "localpost",
   "displayName": "LocalPost API Client",
   "description": "100% local-only Postman-style HTTP API client inside VS Code. No cloud accounts, no sync servers, no telemetry.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "publisher": "amanrwt99",
   "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aman-rawat/localpost.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aman-rawat/localpost/issues"
+  },
+  "homepage": "https://github.com/aman-rawat/localpost#readme",
   "galleryBanner": {
     "color": "#181c26",
     "theme": "dark"
@@ -417,7 +425,7 @@
     "test:watch": "vitest",
     "compile:e2e": "tsc -p tsconfig.e2e.json",
     "test:e2e": "npm run build && npm run compile:e2e && node out-e2e/tests/e2e/runTests.js",
-    "package": "npm run build && vsce package --no-dependencies --allow-missing-repository"
+    "package": "npm run build && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
