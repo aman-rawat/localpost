@@ -13,6 +13,8 @@ No accounts. No cloud sync. No telemetry. Your collections, environments, and se
 
 </div>
 
+![LocalPost sending a POST request in VS Code](media/screenshots/create-user-request.png)
+
 ---
 
 ## Why LocalPost?
@@ -59,6 +61,8 @@ Changed your mind? Click **Undo** in the inline banner to restore your previous 
 - Right-click any saved request in **Collections** or any entry in **History** and pick **Copy as cURL**.
 - Click **&lt;/&gt; Code** to generate **cURL**, **JavaScript (`fetch`)**, **Node (`axios`)**, or **Python (`requests`)**, with a toggle to switch between resolved environment values and raw `{{variables}}`.
 
+![LocalPost Code Snippet modal generating cURL, JavaScript fetch, Node axios, and Python requests](media/screenshots/code-snippets.png)
+
 ### Environment variables, Globals, and OS Keychain secrets
 
 Switch environments from the sidebar or directly from the request top bar. Hover or inspect resolved values live right under the URL bar or in the **Vars** popover.
@@ -66,6 +70,8 @@ Switch environments from the sidebar or directly from the request top bar. Hover
 - **Scope precedence:** `Script local > Active Environment > Collection > Globals`
 - **Built-in dynamic variables:** `{{$guid}}`, `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt}}`, `{{$randomEmail}}`, `{{$randomName}}`
 - **Secret isolation:** Check **Secret** on any variable to mask it in the UI and store its value in your OS Keychain via VS Code `SecretStorage` (`""` on disk).
+
+![LocalPost Environment Editor with masked OS Keychain secret variable](media/screenshots/environment-editor.png)
 
 ### Postman-style Pre-request and Test scripts
 
@@ -95,6 +101,8 @@ pm.test('Returns auth token', () => {
 - **Collection Runner:** Run any collection or folder sequentially with live pass/fail counts; environment updates from `pm.environment.set` flow automatically to subsequent requests
 - **Cookie Manager:** Local RFC 6265 cookie jar with domain/path/Secure matching and an editor panel to inspect, add, or clear cookies
 - **Postman v2.1 Import & Export:** Import and export Postman Collection v2.1 and Environment JSON files locally
+
+![LocalPost Collection Runner showing 9/9 requests passing with test assertions](media/screenshots/collection-runner.png)
 
 ---
 
