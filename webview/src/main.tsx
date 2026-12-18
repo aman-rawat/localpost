@@ -5,6 +5,7 @@ import { RequestWorkbench } from './views/RequestWorkbench';
 import { EnvironmentEditor } from './views/EnvironmentEditor';
 import { CookieManager } from './views/CookieManager';
 import { CollectionRunnerView } from './views/CollectionRunnerView';
+import { CollectionSettingsView } from './views/CollectionSettingsView';
 import './styles/theme.css';
 
 const rootEl = document.getElementById('root');
@@ -20,6 +21,8 @@ if (rootEl) {
         return <CookieManager />;
       case 'runner':
         return <CollectionRunnerView />;
+      case 'collectionSettings':
+        return <CollectionSettingsView />;
       default:
         return <RequestWorkbench />;
     }

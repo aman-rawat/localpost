@@ -1,10 +1,10 @@
 import React from 'react';
 import {
   ApiRequest,
-  AuthType,
   BodyMode,
   CodeSnippetLanguage,
   CollectionTargetOption,
+  DEFAULT_UI_PREFERENCES,
   Environment,
   HTTP_METHODS,
   HttpMethod,
@@ -26,6 +26,7 @@ import { CodeEditor } from '../components/CodeEditor';
 import { ResponseViewer } from '../components/ResponseViewer';
 import { CodeSnippetModal } from '../components/CodeSnippetModal';
 import { SaveRequestModal } from '../components/SaveRequestModal';
+import { AuthEditor } from '../components/AuthEditor';
 
 type ReqTab =
   | 'params'
@@ -94,9 +95,16 @@ export const RequestWorkbench: React.FC = () => {
   const [collectionTargets, setCollectionTargets] = React.useState<CollectionTargetOption[]>([]);
 
   const [activeTab, setActiveTab] = React.useState<ReqTab>('params');
-  const [splitMode, setSplitMode] = React.useState<'vertical' | 'horizontal'>('vertical');
-  const [splitRatio, setSplitRatio] = React.useState(48);
+  const [splitMode, setSplitMode] = React.useState<'vertical' | 'horizontal'>(
+    DEFAULT_UI_PREFERENCES.splitMode,
+  );
+  const [splitRatio, setSplitRatio] = React.useState(DEFAULT_UI_PREFERENCES.splitRatio);
+  const [responseWordWrap, setResponseWordWrap] = React.useState(
+    DEFAULT_UI_PREFERENCES.responseWordWrap,
+  );
   const splitContainerRef = React.useRef<HTMLDivElement>(null);
+  const splitRatioRef = React.useRef(splitRatio);
+  splitRatioRef.current = splitRatio;
 
   const [sending, setSending] = React.useState(false);
   const [response, setResponse] = React.useState<HttpResponseData | undefined>();
@@ -107,6 +115,8 @@ export const RequestWorkbench: React.FC = () => {
   const [curlNotice, setCurlNotice] = React.useState<string | undefined>();
   const [previousBeforeCurl, setPreviousBeforeCurl] = React.useState<ApiRequest | undefined>();
   const [showVarPopover, setShowVarPopover] = React.useState(false);
+  const [varFilter, setVarFilter] = React.useState('');
+  const varPopoverRef = React.useRef<HTMLDivElement>(null);
   const [showSaveModal, setShowSaveModal] = React.useState(false);
 
   const [showCodeModal, setShowCodeModal] = React.useState(false);
@@ -139,12 +149,22 @@ export const RequestWorkbench: React.FC = () => {
         setCollectionVariables(msg.collectionVariables);
         setCollectionTargets(msg.collectionTargets);
         setIsDirty(msg.isDirty);
+        if (msg.uiPreferences) {
+          setSplitMode(msg.uiPreferences.splitMode);
+          setSplitRatio(msg.uiPreferences.splitRatio);
+          setResponseWordWrap(msg.uiPreferences.responseWordWrap);
+        }
       } else if (msg.type === 'syncState') {
         setEnvironments(msg.environments);
         setActiveEnvironmentId(msg.activeEnvironmentId);
         setGlobals(msg.globals);
         setCollectionVariables(msg.collectionVariables);
         setCollectionTargets(msg.collectionTargets);
+        if (msg.context) {
+          setContext(msg.context);
+        } else if (msg.inheritedAuth !== undefined) {
+          setContext((prev) => ({ ...prev, inheritedAuth: msg.inheritedAuth }));
+        }
       } else if (msg.type === 'requestSending') {
         setSending(true);
         setRequestError(undefined);
@@ -331,6 +351,24 @@ export const RequestWorkbench: React.FC = () => {
     setCurlNotice(undefined);
   };
 
+  React.useEffect(() => {
+    if (!showVarPopover) return;
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setShowVarPopover(false);
+    };
+    const onMouseDown = (e: MouseEvent): void => {
+      if (varPopoverRef.current && !varPopoverRef.current.contains(e.target as Node)) {
+        setShowVarPopover(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('mousedown', onMouseDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('mousedown', onMouseDown);
+    };
+  }, [showVarPopover]);
+
   const startDragDivider = (e: React.MouseEvent): void => {
     e.preventDefault();
     const container = splitContainerRef.current;
@@ -342,11 +380,17 @@ export const RequestWorkbench: React.FC = () => {
         splitMode === 'vertical'
           ? ((moveEv.clientY - rect.top) / rect.height) * 100
           : ((moveEv.clientX - rect.left) / rect.width) * 100;
-      setSplitRatio(Math.max(20, Math.min(80, pct)));
+      const clamped = Math.round(Math.max(20, Math.min(80, pct)));
+      splitRatioRef.current = clamped;
+      setSplitRatio(clamped);
     };
     const onUp = (): void => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      postToHost({
+        type: 'saveUiPreferences',
+        preferences: { splitRatio: splitRatioRef.current },
+      });
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -401,12 +445,15 @@ export const RequestWorkbench: React.FC = () => {
           </select>
 
           {/* Quick Variables Inspector Popover */}
-          <div className="lp-popover-wrap">
+          <div className="lp-popover-wrap" ref={varPopoverRef}>
             <button
               type="button"
               className="ghost"
               title="Inspect active environment & global variables"
-              onClick={() => setShowVarPopover((v) => !v)}
+              onClick={() => {
+                setShowVarPopover((v) => !v);
+                setVarFilter('');
+              }}
             >
               Vars ({Object.keys(variableLookup).length})
             </button>
@@ -439,6 +486,16 @@ export const RequestWorkbench: React.FC = () => {
                     </button>
                   </div>
                 </div>
+                {Object.keys(variableLookup).length > 0 && (
+                  <input
+                    type="text"
+                    value={varFilter}
+                    onChange={(e) => setVarFilter(e.target.value)}
+                    placeholder="Filter variables..."
+                    style={{ fontSize: 12, padding: '4px 7px' }}
+                    autoFocus
+                  />
+                )}
                 {Object.keys(variableLookup).length === 0 ? (
                   <div style={{ fontSize: 12, color: 'var(--lp-fg-muted)' }}>
                     No active variables yet. Click Edit to add environment or global variables.
@@ -453,24 +510,34 @@ export const RequestWorkbench: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody>
-                      {Object.values(variableLookup).map((v) => (
-                        <tr key={v.key}>
-                          <td style={{ fontFamily: 'var(--lp-mono)', fontSize: 11 }}>{v.key}</td>
-                          <td
-                            style={{
-                              fontFamily: 'var(--lp-mono)',
-                              fontSize: 11,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                            title={v.secret ? '(secret)' : v.value}
-                          >
-                            {v.secret ? '••••••' : v.value}
-                          </td>
-                          <td style={{ fontSize: 10, color: 'var(--lp-fg-muted)' }}>{v.source}</td>
-                        </tr>
-                      ))}
+                      {Object.values(variableLookup)
+                        .filter((v) => {
+                          const q = varFilter.trim().toLowerCase();
+                          if (!q) return true;
+                          return (
+                            v.key.toLowerCase().includes(q) ||
+                            (!v.secret && v.value.toLowerCase().includes(q)) ||
+                            v.source.toLowerCase().includes(q)
+                          );
+                        })
+                        .map((v) => (
+                          <tr key={v.key}>
+                            <td style={{ fontFamily: 'var(--lp-mono)', fontSize: 11 }}>{v.key}</td>
+                            <td
+                              style={{
+                                fontFamily: 'var(--lp-mono)',
+                                fontSize: 11,
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={v.secret ? '(secret)' : v.value}
+                            >
+                              {v.secret ? '••••••' : v.value}
+                            </td>
+                            <td style={{ fontSize: 10, color: 'var(--lp-fg-muted)' }}>{v.source}</td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
                 )}
@@ -496,7 +563,14 @@ export const RequestWorkbench: React.FC = () => {
             type="button"
             className="ghost"
             title="Toggle horizontal/vertical split layout"
-            onClick={() => setSplitMode((m) => (m === 'vertical' ? 'horizontal' : 'vertical'))}
+            onClick={() => {
+              const nextMode = splitMode === 'vertical' ? 'horizontal' : 'vertical';
+              setSplitMode(nextMode);
+              postToHost({
+                type: 'saveUiPreferences',
+                preferences: { splitMode: nextMode },
+              });
+            }}
           >
             {splitMode === 'vertical' ? 'Split ⇄' : 'Split ⇅'}
           </button>
@@ -537,7 +611,12 @@ export const RequestWorkbench: React.FC = () => {
 
           <VariableUrlInput
             value={request.url}
+            pathParams={request.pathParams}
             variableLookup={variableLookup}
+            hasActiveEnvironment={Boolean(activeEnvironmentId)}
+            activeEnvironmentName={activeEnv?.name}
+            collectionId={context.collectionId}
+            collectionName={context.collectionName}
             onChange={(newUrl) => {
               updateRequest((r) => ({
                 ...r,
@@ -548,6 +627,27 @@ export const RequestWorkbench: React.FC = () => {
             }}
             onPasteCurl={handlePasteCurl}
             onSubmit={handleSend}
+            onUpsertVariable={(payload) => postToHost({ type: 'upsertVariable', ...payload })}
+            onOpenVariableEditor={(source) => {
+              if (source === 'collection' && context.collectionId) {
+                postToHost({
+                  type: 'openCollectionSettings',
+                  collectionId: context.collectionId,
+                });
+              } else {
+                postToHost({
+                  type: 'openEnvironmentEditor',
+                  environmentId: source === 'global' ? 'globals' : activeEnvironmentId ?? 'globals',
+                });
+              }
+            }}
+            onCopyResolvedUrl={(resolvedUrl, hasSecret) =>
+              postToHost({
+                type: 'copyText',
+                text: resolvedUrl,
+                label: hasSecret ? 'resolved URL (includes secret)' : 'resolved URL',
+              })
+            }
           />
 
           {sending ? (
@@ -676,6 +776,7 @@ export const RequestWorkbench: React.FC = () => {
                   rows={request.params}
                   keyPlaceholder="Query key"
                   valuePlaceholder="Value (supports {{var}})"
+                  allowBulkEdit
                   onChange={(params) =>
                     updateRequest((r) => ({
                       ...r,
@@ -708,166 +809,12 @@ export const RequestWorkbench: React.FC = () => {
             )}
 
             {activeTab === 'auth' && (
-              <div className="lp-form-grid">
-                <label>Auth Type</label>
-                <select
-                  value={request.auth.type}
-                  onChange={(e) => {
-                    const type = e.target.value as AuthType;
-                    updateRequest((r) => ({
-                      ...r,
-                      auth: {
-                        type,
-                        bearer: type === 'bearer' ? r.auth.bearer ?? { token: '' } : undefined,
-                        basic:
-                          type === 'basic'
-                            ? r.auth.basic ?? { username: '', password: '' }
-                            : undefined,
-                        apikey:
-                          type === 'apikey'
-                            ? r.auth.apikey ?? { key: 'X-API-Key', value: '', in: 'header' }
-                            : undefined,
-                      },
-                    }));
-                  }}
-                >
-                  <option value="none">No Auth</option>
-                  <option value="inherit">Inherit auth from parent</option>
-                  <option value="bearer">Bearer Token</option>
-                  <option value="basic">Basic Auth</option>
-                  <option value="apikey">API Key</option>
-                </select>
-
-                {request.auth.type === 'inherit' && (
-                  <>
-                    <span />
-                    <div style={{ fontSize: 12, color: 'var(--lp-fg-muted)' }}>
-                      {context.inheritedAuth && context.inheritedAuth.type !== 'none'
-                        ? `Inheriting "${context.inheritedAuth.type}" auth from parent collection/folder.`
-                        : 'No parent auth configured (request will send without auth).'}
-                    </div>
-                  </>
-                )}
-
-                {request.auth.type === 'bearer' && (
-                  <>
-                    <label>Token</label>
-                    <input
-                      type="text"
-                      value={request.auth.bearer?.token ?? ''}
-                      placeholder="Bearer token or {{authToken}}"
-                      onChange={(e) =>
-                        updateRequest((r) => ({
-                          ...r,
-                          auth: { type: 'bearer', bearer: { token: e.target.value } },
-                        }))
-                      }
-                    />
-                  </>
-                )}
-
-                {request.auth.type === 'basic' && (
-                  <>
-                    <label>Username</label>
-                    <input
-                      type="text"
-                      value={request.auth.basic?.username ?? ''}
-                      onChange={(e) =>
-                        updateRequest((r) => ({
-                          ...r,
-                          auth: {
-                            type: 'basic',
-                            basic: {
-                              username: e.target.value,
-                              password: r.auth.basic?.password ?? '',
-                            },
-                          },
-                        }))
-                      }
-                    />
-                    <label>Password</label>
-                    <input
-                      type="password"
-                      value={request.auth.basic?.password ?? ''}
-                      onChange={(e) =>
-                        updateRequest((r) => ({
-                          ...r,
-                          auth: {
-                            type: 'basic',
-                            basic: {
-                              username: r.auth.basic?.username ?? '',
-                              password: e.target.value,
-                            },
-                          },
-                        }))
-                      }
-                    />
-                  </>
-                )}
-
-                {request.auth.type === 'apikey' && (
-                  <>
-                    <label>Key</label>
-                    <input
-                      type="text"
-                      value={request.auth.apikey?.key ?? ''}
-                      placeholder="X-API-Key"
-                      onChange={(e) =>
-                        updateRequest((r) => ({
-                          ...r,
-                          auth: {
-                            type: 'apikey',
-                            apikey: {
-                              key: e.target.value,
-                              value: r.auth.apikey?.value ?? '',
-                              in: r.auth.apikey?.in ?? 'header',
-                            },
-                          },
-                        }))
-                      }
-                    />
-                    <label>Value</label>
-                    <input
-                      type="text"
-                      value={request.auth.apikey?.value ?? ''}
-                      placeholder="{{apiKey}}"
-                      onChange={(e) =>
-                        updateRequest((r) => ({
-                          ...r,
-                          auth: {
-                            type: 'apikey',
-                            apikey: {
-                              key: r.auth.apikey?.key ?? '',
-                              value: e.target.value,
-                              in: r.auth.apikey?.in ?? 'header',
-                            },
-                          },
-                        }))
-                      }
-                    />
-                    <label>Add to</label>
-                    <select
-                      value={request.auth.apikey?.in ?? 'header'}
-                      onChange={(e) =>
-                        updateRequest((r) => ({
-                          ...r,
-                          auth: {
-                            type: 'apikey',
-                            apikey: {
-                              key: r.auth.apikey?.key ?? '',
-                              value: r.auth.apikey?.value ?? '',
-                              in: e.target.value === 'query' ? 'query' : 'header',
-                            },
-                          },
-                        }))
-                      }
-                    >
-                      <option value="header">Header</option>
-                      <option value="query">Query Params</option>
-                    </select>
-                  </>
-                )}
-              </div>
+              <AuthEditor
+                auth={request.auth}
+                allowInherit
+                inheritedAuth={context.inheritedAuth}
+                onChange={(auth) => updateRequest((r) => ({ ...r, auth }))}
+              />
             )}
 
             {activeTab === 'headers' && (
@@ -876,6 +823,7 @@ export const RequestWorkbench: React.FC = () => {
                 keyPlaceholder="Header name"
                 valuePlaceholder="Header value"
                 keySuggestions={COMMON_HEADERS}
+                allowBulkEdit
                 onChange={(headers) => updateRequest((r) => ({ ...r, headers }))}
               />
             )}
@@ -956,6 +904,7 @@ export const RequestWorkbench: React.FC = () => {
                     rows={request.body.urlencoded}
                     keyPlaceholder="Key"
                     valuePlaceholder="Value"
+                    allowBulkEdit
                     onChange={(urlencoded) =>
                       updateRequest((r) => ({ ...r, body: { ...r.body, urlencoded } }))
                     }

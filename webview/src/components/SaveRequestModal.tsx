@@ -33,6 +33,14 @@ export const SaveRequestModal: React.FC<SaveRequestModalProps> = ({
     return idx >= 0 ? idx : 0;
   });
 
+  React.useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
   const handleSubmit = (e: React.FormEvent): void => {
     e.preventDefault();
     if (!name.trim()) return;
