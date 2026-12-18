@@ -2,6 +2,13 @@
 
 All notable changes to LocalPost API Client are documented in this file.
 
+## [0.1.2] - 2026-12-18
+
+### Added
+
+- Real VS Code UI screenshots in `README.md` covering the Request Workbench, Code Snippet generator, Environment Editor with OS Keychain secret masking, and Collection Runner.
+- Public GitHub repository, homepage, and issue tracker links in `package.json`.
+
 ## [0.1.1] - 2026-12-18
 
 ### Changed

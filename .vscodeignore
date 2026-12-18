@@ -14,5 +14,6 @@ tsconfig.e2e.json
 esbuild.mjs
 vitest.config.ts
 CONTRIBUTING.md
+media/screenshots/
 *.vsix
 **/*.map
