@@ -25,14 +25,95 @@ export type CollectionTreeNode =
       request: ApiRequest;
     };
 
+const COLLECTION_DND_MIME = 'application/vnd.code.tree.localpost.collections';
+
+interface DragPayloadItem {
+  collectionId: string;
+  itemId: string;
+}
+
 export class CollectionsTreeProvider
-  implements vscode.TreeDataProvider<CollectionTreeNode>
+  implements
+    vscode.TreeDataProvider<CollectionTreeNode>,
+    vscode.TreeDragAndDropController<CollectionTreeNode>
 {
   private readonly _onDidChangeTreeData =
     new vscode.EventEmitter<CollectionTreeNode | undefined | void>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
-  constructor(private repository: LocalRepository) {}
+  readonly dragMimeTypes = [COLLECTION_DND_MIME];
+  readonly dropMimeTypes = [COLLECTION_DND_MIME];
+
+  constructor(
+    private repository: LocalRepository,
+    private readonly onItemsMoved?: () => Promise<void> | void,
+  ) {}
+
+  handleDrag(
+    source: readonly CollectionTreeNode[],
+    dataTransfer: vscode.DataTransfer,
+  ): void {
+    const payload: DragPayloadItem[] = [];
+    for (const node of source) {
+      if (node.kind === 'request') {
+        payload.push({ collectionId: node.collectionId, itemId: node.request.id });
+      } else if (node.kind === 'folder') {
+        payload.push({ collectionId: node.collectionId, itemId: node.folder.id });
+      }
+    }
+    if (payload.length > 0) {
+      dataTransfer.set(COLLECTION_DND_MIME, new vscode.DataTransferItem(JSON.stringify(payload)));
+    }
+  }
+
+  async handleDrop(
+    target: CollectionTreeNode | undefined,
+    dataTransfer: vscode.DataTransfer,
+  ): Promise<void> {
+    if (!target) return;
+    const rawItem = dataTransfer.get(COLLECTION_DND_MIME);
+    if (!rawItem) return;
+
+    let items: DragPayloadItem[] = [];
+    try {
+      const parsed = JSON.parse(await rawItem.asString()) as unknown;
+      if (Array.isArray(parsed)) {
+        items = parsed.filter(
+          (x): x is DragPayloadItem =>
+            Boolean(x && typeof x === 'object' && typeof (x as DragPayloadItem).collectionId === 'string' && typeof (x as DragPayloadItem).itemId === 'string'),
+        );
+      }
+    } catch {
+      return;
+    }
+
+    let anyMoved = false;
+    for (const dragged of items) {
+      let dest:
+        | { collectionId: string; targetFolderId?: string; beforeItemId?: string }
+        | undefined;
+
+      if (target.kind === 'collection') {
+        dest = { collectionId: target.collection.id };
+      } else if (target.kind === 'folder') {
+        dest = { collectionId: target.collectionId, targetFolderId: target.folder.id };
+      } else if (target.kind === 'request') {
+        dest = {
+          collectionId: target.collectionId,
+          targetFolderId: target.folderId,
+          beforeItemId: target.request.id,
+        };
+      }
+
+      if (!dest) continue;
+      const moved = await this.repository.moveCollectionItem(dragged, dest);
+      if (moved) anyMoved = true;
+    }
+
+    if (anyMoved && this.onItemsMoved) {
+      await this.onItemsMoved();
+    }
+  }
 
   setRepository(repo: LocalRepository): void {
     this.repository = repo;

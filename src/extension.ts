@@ -4,6 +4,7 @@ import { CollectionsTreeProvider } from './vscode/collectionsTree';
 import { EnvironmentsTreeProvider } from './vscode/environmentsTree';
 import { HistoryTreeProvider } from './vscode/historyTree';
 import { WebviewPanelManager, UiPreferencesStore } from './vscode/webviewHost';
+import { EnvironmentStatusBar } from './vscode/statusBar';
 import { DEFAULT_UI_PREFERENCES, UiPreferences } from './shared/types';
 import { registerCommands } from './vscode/commands';
 import {
@@ -52,17 +53,23 @@ export async function activate(
     },
   };
 
-  const collectionsTree = new CollectionsTreeProvider(repository);
+  const panels = new WebviewPanelManager(context.extensionUri, repository, uiPrefsStore);
+  const collectionsTree = new CollectionsTreeProvider(repository, () =>
+    panels.reconcileMovedRequests(),
+  );
   const environmentsTree = new EnvironmentsTreeProvider(repository);
   const historyTree = new HistoryTreeProvider(repository);
-  const panels = new WebviewPanelManager(context.extensionUri, repository, uiPrefsStore);
+  const envStatusBar = new EnvironmentStatusBar(repository);
 
   let unsubRepo: (() => void) | undefined;
   const attachRepoListeners = (repo: LocalRepository): void => {
     unsubRepo?.();
     unsubRepo = repo.onDidChange((kind) => {
       if (kind === 'collections' || kind === 'all') collectionsTree.refresh();
-      if (kind === 'environments' || kind === 'all') environmentsTree.refresh();
+      if (kind === 'environments' || kind === 'all') {
+        environmentsTree.refresh();
+        void envStatusBar.refresh();
+      }
       if (kind === 'history' || kind === 'all') historyTree.refresh();
       void panels.broadcastSyncState();
     });
@@ -75,13 +82,21 @@ export async function activate(
     collectionsTree.setRepository(repository);
     environmentsTree.setRepository(repository);
     historyTree.setRepository(repository);
+    envStatusBar.setRepository(repository);
     panels.setRepository(repository);
   };
 
+  const collectionsView = vscode.window.createTreeView('localpost.collections', {
+    treeDataProvider: collectionsTree,
+    dragAndDropController: collectionsTree,
+    showCollapseAll: true,
+  });
+
   context.subscriptions.push(
-    vscode.window.registerTreeDataProvider('localpost.collections', collectionsTree),
+    collectionsView,
     vscode.window.registerTreeDataProvider('localpost.environments', environmentsTree),
     vscode.window.registerTreeDataProvider('localpost.history', historyTree),
+    envStatusBar,
     panels,
     { dispose: () => unsubRepo?.() },
     vscode.workspace.onDidChangeWorkspaceFolders(() => {

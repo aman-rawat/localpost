@@ -2,7 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { ApiRequest, createDefaultRequest } from '../shared/types';
+import { ApiRequest, CollectionItem, createDefaultRequest } from '../shared/types';
 import { LocalRepository } from '../core/storage/localRepository';
 import { isCurlCommand, parseCurlCommand } from '../core/importExport/curlParser';
 import { generateCodeSnippet } from '../core/importExport/codeGenerator';
@@ -475,5 +475,172 @@ export function registerCommands(
     deps.environmentsTree.refresh();
     deps.historyTree.refresh();
     void deps.panels.broadcastSyncState();
+  });
+
+  register('localpost.editCollectionSettings', async (node?: unknown) => {
+    const treeNode = node as CollectionTreeNode | undefined;
+    if (treeNode && treeNode.kind === 'collection') {
+      await deps.panels.openCollectionSettingsPanel(treeNode.collection.id);
+      return;
+    }
+    if (treeNode && treeNode.kind === 'folder') {
+      await deps.panels.openCollectionSettingsPanel(treeNode.collectionId, treeNode.folder.id);
+      return;
+    }
+
+    const collections = await deps.getRepository().listCollections();
+    if (collections.length === 0) {
+      void vscode.window.showInformationMessage('Create a collection first to configure settings.');
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(
+      collections.map((c) => ({ label: c.name, collectionId: c.id })),
+      { placeHolder: 'Select a collection to configure Auth & Variables' },
+    );
+    if (picked) {
+      await deps.panels.openCollectionSettingsPanel(picked.collectionId);
+    }
+  });
+
+  register('localpost.switchEnvironment', async () => {
+    const repo = deps.getRepository();
+    const [environments, activeId] = await Promise.all([
+      repo.listEnvironments(),
+      repo.getActiveEnvironmentId(),
+    ]);
+
+    type EnvPick = vscode.QuickPickItem & {
+      action: 'none' | 'env' | 'manage';
+      envId?: string;
+    };
+
+    const picks: EnvPick[] = [
+      {
+        label: `${activeId === null ? '$(check) ' : ''}No Environment`,
+        description: 'Disable active environment variables',
+        action: 'none',
+      },
+      ...environments.map((env) => ({
+        label: `${env.id === activeId ? '$(check) ' : ''}${env.name}`,
+        description: `${env.variables.filter((v) => v.enabled && v.key).length} vars`,
+        action: 'env' as const,
+        envId: env.id,
+      })),
+      { label: '', kind: vscode.QuickPickItemKind.Separator, action: 'manage' },
+      {
+        label: '$(edit) Manage Environments...',
+        description: 'Open LocalPost Environment Editor',
+        action: 'manage',
+      },
+    ];
+
+    const selected = await vscode.window.showQuickPick(picks, {
+      placeHolder: 'Switch active LocalPost environment',
+    });
+    if (!selected) return;
+
+    if (selected.action === 'none') {
+      await repo.setActiveEnvironmentId(null);
+    } else if (selected.action === 'env' && selected.envId) {
+      await repo.setActiveEnvironmentId(selected.envId);
+    } else if (selected.action === 'manage') {
+      await deps.panels.openEnvironmentPanel(activeId ?? 'globals');
+    }
+  });
+
+  register('localpost.searchRequests', async () => {
+    const repo = deps.getRepository();
+    const [collections, history] = await Promise.all([
+      repo.listCollections(),
+      repo.listHistory(),
+    ]);
+
+    type SearchPick = vscode.QuickPickItem & {
+      entryKind?: 'collection' | 'history';
+      collectionId?: string;
+      requestId?: string;
+      historyRequest?: ApiRequest;
+    };
+
+    const picks: SearchPick[] = [];
+
+    if (collections.length > 0) {
+      picks.push({ label: 'Collections', kind: vscode.QuickPickItemKind.Separator });
+      const collect = (
+        collectionId: string,
+        collectionName: string,
+        items: CollectionItem[],
+        folderPath: string[],
+      ): void => {
+        for (const item of items) {
+          if (item.type === 'folder') {
+            collect(collectionId, collectionName, item.items, [...folderPath, item.name]);
+          } else {
+            const loc =
+              folderPath.length > 0
+                ? `${collectionName} / ${folderPath.join(' / ')}`
+                : collectionName;
+            picks.push({
+              label: `[${item.request.method}] ${item.request.name}`,
+              description: loc,
+              detail: item.request.url || '(no URL)',
+              entryKind: 'collection',
+              collectionId,
+              requestId: item.id,
+            });
+          }
+        }
+      };
+
+      for (const col of collections) {
+        collect(col.id, col.name, col.items, []);
+      }
+    }
+
+    if (history.length > 0) {
+      picks.push({ label: 'Recent History', kind: vscode.QuickPickItemKind.Separator });
+      for (const h of history.slice(0, 30)) {
+        const status = h.error ? 'ERR' : h.statusCode ? String(h.statusCode) : '—';
+        picks.push({
+          label: `[${h.method}] ${h.request.name || h.url || '(empty)'}`,
+          description: `History · ${status} · ${h.durationMs}ms`,
+          detail: h.resolvedUrl || h.url || '(no URL)',
+          entryKind: 'history',
+          historyRequest: h.request,
+        });
+      }
+    }
+
+    if (picks.length === 0) {
+      void vscode.window.showInformationMessage('No saved requests or history entries yet.');
+      return;
+    }
+
+    const picked = await vscode.window.showQuickPick(picks, {
+      placeHolder: 'Search LocalPost requests across collections and history...',
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!picked) return;
+
+    if (picked.entryKind === 'collection' && picked.collectionId && picked.requestId) {
+      const col = await repo.getCollection(picked.collectionId);
+      const found = col ? repo.findRequest(col, picked.requestId) : undefined;
+      if (col && found) {
+        await deps.panels.openRequestPanel(found.request, {
+          collectionId: col.id,
+          folderId: found.folderId,
+          requestItemId: found.item.id,
+          collectionName: col.name,
+          inheritedAuth: found.inheritedAuth,
+        });
+      }
+    } else if (picked.entryKind === 'history' && picked.historyRequest) {
+      const snapshot: ApiRequest = {
+        ...structuredClone(picked.historyRequest),
+        id: crypto.randomUUID(),
+      };
+      await deps.panels.openRequestPanel(snapshot);
+    }
   });
 }
