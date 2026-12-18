@@ -64,6 +64,9 @@ describe('LocalPost VS Code Extension E2E', () => {
       'localpost.manageEnvironments',
       'localpost.manageCookies',
       'localpost.runCollection',
+      'localpost.editCollectionSettings',
+      'localpost.searchRequests',
+      'localpost.switchEnvironment',
     ]) {
       assert.ok(commands.includes(cmd), `Expected command ${cmd} to be registered`);
     }
@@ -194,5 +197,53 @@ describe('LocalPost VS Code Extension E2E', () => {
     } finally {
       await fs.rm(tmpPostman, { force: true });
     }
+  });
+
+  it('opens Collection Settings panel, isolates secret collection variables, and persists drag-drop moves', async () => {
+    const repo = api.getRepository();
+    const col = await repo.createCollection('E2E Settings Col');
+    const folder = await repo.createFolder(col.id, 'Endpoints');
+    const req = createDefaultRequest('e2e-move-req', 'Movable Req');
+    req.url = `${baseUrl}/api/ping`;
+    await repo.saveRequestToCollection(col.id, req);
+
+    await repo.updateCollectionSettings(col.id, {
+      description: 'Configured in E2E',
+      auth: { type: 'bearer', bearer: { token: '{{colSecret}}' } },
+      variables: [
+        { id: 'e2e-cv-1', key: 'colSecret', value: 'e2e-col-secret-val', enabled: true, secret: true },
+      ],
+    });
+
+    const colDisk = await fs.readFile(
+      path.join(repo.getRootDir(), 'collections', `${col.id}.json`),
+      'utf8',
+    );
+    assert.ok(!colDisk.includes('e2e-col-secret-val'), 'Collection secret must not exist in plaintext JSON');
+
+    const hydrated = await repo.getCollection(col.id);
+    assert.strictEqual(
+      hydrated?.variables.find((v) => v.key === 'colSecret')?.value,
+      'e2e-col-secret-val',
+    );
+
+    const moved = await repo.moveCollectionItem(
+      { collectionId: col.id, itemId: req.id },
+      { collectionId: col.id, targetFolderId: folder.id },
+    );
+    assert.strictEqual(moved, true);
+    const afterMove = await repo.getCollection(col.id);
+    assert.strictEqual(repo.findRequest(afterMove!, req.id)?.folderId, folder.id);
+
+    const beforeCount = api.getPanelManager().getOpenPanelCount();
+    await vscode.commands.executeCommand('localpost.editCollectionSettings', {
+      kind: 'collection',
+      collection: afterMove!,
+    });
+    assert.strictEqual(
+      api.getPanelManager().getOpenPanelCount(),
+      beforeCount + 1,
+      'Expected Collection Settings webview panel to open',
+    );
   });
 });
