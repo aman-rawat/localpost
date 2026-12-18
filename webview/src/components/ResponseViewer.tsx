@@ -1,7 +1,8 @@
 import React from 'react';
-import { HttpResponseData } from '../../../src/shared/types';
+import { HttpResponseData, ResolvedVariableInfo } from '../../../src/shared/types';
 import { buildJsonFindSegments } from '../../../src/core/http/responseHighlight';
 import { JsonTreeView } from './JsonTreeView';
+import { VariablePill } from './VariablePill';
 
 interface ResponseViewerProps {
   loading: boolean;
@@ -19,7 +20,10 @@ interface ResponseViewerProps {
   onOpenInEditor: (content: string, language: string) => void;
   onDisableSslAndRetry: () => void;
   hasActiveEnvironment: boolean;
+  activeEnvironmentName?: string;
   collectionId?: string;
+  collectionName?: string;
+  variableLookup: Record<string, ResolvedVariableInfo>;
   onUpsertVariable: (payload: {
     scope: 'environment' | 'globals' | 'collection';
     collectionId?: string;
@@ -27,6 +31,7 @@ interface ResponseViewerProps {
     value: string;
     secret: boolean;
   }) => void;
+  onOpenVariableEditor: (source: 'environment' | 'global' | 'collection') => void;
 }
 
 type RespTab = 'body' | 'headers' | 'cookies' | 'tests' | 'console';
@@ -45,8 +50,12 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({
   onOpenInEditor,
   onDisableSslAndRetry,
   hasActiveEnvironment,
+  activeEnvironmentName,
   collectionId,
+  collectionName,
+  variableLookup,
   onUpsertVariable,
+  onOpenVariableEditor,
 }) => {
   const [tab, setTab] = React.useState<RespTab>('body');
   const [bodyMode, setBodyMode] = React.useState<BodyViewMode>('pretty');
@@ -408,11 +417,23 @@ export const ResponseViewer: React.FC<ResponseViewerProps> = ({
       </div>
 
       {response.unresolvedVariables.length > 0 && (
-        <div className="lp-banner" style={{ margin: '6px 12px 0' }}>
-          <span>
-            Unresolved variables sent verbatim:{' '}
-            <strong>{response.unresolvedVariables.map((v) => `{{${v}}}`).join(', ')}</strong>
-          </span>
+        <div className="lp-banner" style={{ margin: '6px 12px 0', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span>Unresolved variables sent verbatim:</span>
+            {response.unresolvedVariables.map((v) => (
+              <VariablePill
+                key={v}
+                name={v}
+                info={variableLookup[v]}
+                hasActiveEnvironment={hasActiveEnvironment}
+                activeEnvironmentName={activeEnvironmentName}
+                collectionId={collectionId}
+                collectionName={collectionName}
+                onUpsertVariable={onUpsertVariable}
+                onOpenVariableEditor={onOpenVariableEditor}
+              />
+            ))}
+          </div>
         </div>
       )}
 

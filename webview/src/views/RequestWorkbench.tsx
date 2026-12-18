@@ -19,9 +19,11 @@ import {
   syncParamsToUrl,
   syncUrlToParams,
 } from '../../../src/core/http/urlParams';
+import { extractUnresolvedBySection } from '../../../src/core/variables/extract';
 import { postToHost, subscribeHostMessages } from '../vscodeApi';
 import { FormDataTable, KeyValueTable } from '../components/KeyValueTable';
 import { VariableUrlInput } from '../components/VariableUrlInput';
+import { VariablePill } from '../components/VariablePill';
 import { CodeEditor } from '../components/CodeEditor';
 import { ResponseViewer } from '../components/ResponseViewer';
 import { CodeSnippetModal } from '../components/CodeSnippetModal';
@@ -116,6 +118,12 @@ export const RequestWorkbench: React.FC = () => {
   const [previousBeforeCurl, setPreviousBeforeCurl] = React.useState<ApiRequest | undefined>();
   const [showVarPopover, setShowVarPopover] = React.useState(false);
   const [varFilter, setVarFilter] = React.useState('');
+  const [quickCreateVar, setQuickCreateVar] = React.useState<{
+    key: string;
+    value: string;
+    scope: 'environment' | 'globals' | 'collection';
+    secret: boolean;
+  } | null>(null);
   const varPopoverRef = React.useRef<HTMLDivElement>(null);
   const [showSaveModal, setShowSaveModal] = React.useState(false);
 
@@ -309,6 +317,37 @@ export const RequestWorkbench: React.FC = () => {
     return map;
   }, [globals, collectionVariables, activeEnv]);
 
+  const unresolvedBySection = React.useMemo(
+    () => (request ? extractUnresolvedBySection(request, variableLookup) : null),
+    [request, variableLookup],
+  );
+
+  const activeTabUnresolved = React.useMemo(() => {
+    if (!unresolvedBySection) return [];
+    if (activeTab === 'params') return unresolvedBySection.params;
+    if (activeTab === 'auth') return unresolvedBySection.auth;
+    if (activeTab === 'headers') return unresolvedBySection.headers;
+    if (activeTab === 'body') return unresolvedBySection.body;
+    return [];
+  }, [unresolvedBySection, activeTab]);
+
+  const handleOpenVariableEditor = React.useCallback(
+    (source: 'environment' | 'global' | 'collection') => {
+      if (source === 'collection' && context.collectionId) {
+        postToHost({
+          type: 'openCollectionSettings',
+          collectionId: context.collectionId,
+        });
+      } else {
+        postToHost({
+          type: 'openEnvironmentEditor',
+          environmentId: source === 'global' ? 'globals' : activeEnvironmentId ?? 'globals',
+        });
+      }
+    },
+    [context.collectionId, activeEnvironmentId],
+  );
+
   const openCodeModal = (): void => {
     if (!request) return;
     setShowCodeModal(true);
@@ -453,6 +492,7 @@ export const RequestWorkbench: React.FC = () => {
               onClick={() => {
                 setShowVarPopover((v) => !v);
                 setVarFilter('');
+                setQuickCreateVar(null);
               }}
             >
               Vars ({Object.keys(variableLookup).length})
@@ -462,6 +502,21 @@ export const RequestWorkbench: React.FC = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong>Active Variables</strong>
                   <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="ghost"
+                      style={{ fontSize: 11 }}
+                      onClick={() =>
+                        setQuickCreateVar({
+                          key: varFilter.trim(),
+                          value: '',
+                          scope: activeEnvironmentId ? 'environment' : 'globals',
+                          secret: false,
+                        })
+                      }
+                    >
+                      + New
+                    </button>
                     <button
                       type="button"
                       className="ghost"
@@ -486,16 +541,124 @@ export const RequestWorkbench: React.FC = () => {
                     </button>
                   </div>
                 </div>
-                {Object.keys(variableLookup).length > 0 && (
-                  <input
-                    type="text"
-                    value={varFilter}
-                    onChange={(e) => setVarFilter(e.target.value)}
-                    placeholder="Filter variables..."
-                    style={{ fontSize: 12, padding: '4px 7px' }}
-                    autoFocus
-                  />
+                {quickCreateVar && (
+                  <form
+                    className="lp-var-inline-create"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const key = quickCreateVar.key.trim();
+                      if (!key) return;
+                      postToHost({
+                        type: 'upsertVariable',
+                        scope: quickCreateVar.scope,
+                        collectionId:
+                          quickCreateVar.scope === 'collection' ? context.collectionId : undefined,
+                        key,
+                        value: quickCreateVar.value,
+                        secret: quickCreateVar.secret,
+                      });
+                      setQuickCreateVar(null);
+                      setVarFilter('');
+                    }}
+                  >
+                    <input
+                      type="text"
+                      value={quickCreateVar.key}
+                      onChange={(e) =>
+                        setQuickCreateVar({ ...quickCreateVar, key: e.target.value })
+                      }
+                      placeholder="Variable name (e.g. apiKey)"
+                      style={{ fontSize: 12, padding: '4px 6px' }}
+                      autoFocus
+                      required
+                    />
+                    <input
+                      type={quickCreateVar.secret ? 'password' : 'text'}
+                      value={quickCreateVar.value}
+                      onChange={(e) =>
+                        setQuickCreateVar({ ...quickCreateVar, value: e.target.value })
+                      }
+                      placeholder="Value"
+                      style={{ fontSize: 12, padding: '4px 6px' }}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <select
+                        value={quickCreateVar.scope}
+                        onChange={(e) =>
+                          setQuickCreateVar({
+                            ...quickCreateVar,
+                            scope: e.target.value as 'environment' | 'globals' | 'collection',
+                          })
+                        }
+                        style={{ flex: 1, fontSize: 11, padding: '3px 6px' }}
+                      >
+                        {activeEnvironmentId && (
+                          <option value="environment">Env: {activeEnv?.name || 'Active'}</option>
+                        )}
+                        {context.collectionId && (
+                          <option value="collection">
+                            Collection: {context.collectionName || 'Current'}
+                          </option>
+                        )}
+                        <option value="globals">Globals</option>
+                      </select>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11 }}>
+                        <input
+                          type="checkbox"
+                          checked={quickCreateVar.secret}
+                          onChange={(e) =>
+                            setQuickCreateVar({ ...quickCreateVar, secret: e.target.checked })
+                          }
+                        />
+                        Secret
+                      </label>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="ghost"
+                        style={{ fontSize: 11, padding: '2px 6px' }}
+                        onClick={() => setQuickCreateVar(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className="primary"
+                        style={{ fontSize: 11, padding: '2px 8px' }}
+                      >
+                        Create
+                      </button>
+                    </div>
+                  </form>
                 )}
+                <input
+                  type="text"
+                  value={varFilter}
+                  onChange={(e) => setVarFilter(e.target.value)}
+                  placeholder="Filter or type new variable name..."
+                  style={{ fontSize: 12, padding: '4px 7px' }}
+                  autoFocus={!quickCreateVar}
+                />
+                {varFilter.trim() &&
+                  !Object.prototype.hasOwnProperty.call(variableLookup, varFilter.trim()) &&
+                  !quickCreateVar && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      style={{ fontSize: 11, justifyContent: 'flex-start', color: 'var(--lp-orange)' }}
+                      onClick={() =>
+                        setQuickCreateVar({
+                          key: varFilter.trim(),
+                          value: '',
+                          scope: activeEnvironmentId ? 'environment' : 'globals',
+                          secret: false,
+                        })
+                      }
+                    >
+                      + Create variable &quot;{varFilter.trim()}&quot;
+                    </button>
+                  )}
                 {Object.keys(variableLookup).length === 0 ? (
                   <div style={{ fontSize: 12, color: 'var(--lp-fg-muted)' }}>
                     No active variables yet. Click Edit to add environment or global variables.
@@ -628,19 +791,7 @@ export const RequestWorkbench: React.FC = () => {
             onPasteCurl={handlePasteCurl}
             onSubmit={handleSend}
             onUpsertVariable={(payload) => postToHost({ type: 'upsertVariable', ...payload })}
-            onOpenVariableEditor={(source) => {
-              if (source === 'collection' && context.collectionId) {
-                postToHost({
-                  type: 'openCollectionSettings',
-                  collectionId: context.collectionId,
-                });
-              } else {
-                postToHost({
-                  type: 'openEnvironmentEditor',
-                  environmentId: source === 'global' ? 'globals' : activeEnvironmentId ?? 'globals',
-                });
-              }
-            }}
+            onOpenVariableEditor={handleOpenVariableEditor}
           />
 
           {sending ? (
@@ -760,6 +911,29 @@ export const RequestWorkbench: React.FC = () => {
           </div>
 
           <div className="lp-tab-panel">
+            {activeTabUnresolved.length > 0 && (
+              <div className="lp-unset-vars-bar">
+                <span className="lp-unset-vars-label">Unset variables:</span>
+                <div className="lp-var-strip">
+                  {activeTabUnresolved.map((varName) => (
+                    <VariablePill
+                      key={varName}
+                      name={varName}
+                      info={variableLookup[varName]}
+                      hasActiveEnvironment={Boolean(activeEnvironmentId)}
+                      activeEnvironmentName={activeEnv?.name}
+                      collectionId={context.collectionId}
+                      collectionName={context.collectionName}
+                      onUpsertVariable={(payload) =>
+                        postToHost({ type: 'upsertVariable', ...payload })
+                      }
+                      onOpenVariableEditor={handleOpenVariableEditor}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
             {activeTab === 'params' && (
               <>
                 <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--lp-fg-muted)' }}>
@@ -1102,8 +1276,12 @@ export const RequestWorkbench: React.FC = () => {
               postToHost({ type: 'openResponseInEditor', content, language })
             }
             hasActiveEnvironment={Boolean(activeEnvironmentId)}
+            activeEnvironmentName={activeEnv?.name}
             collectionId={context.collectionId}
+            collectionName={context.collectionName}
+            variableLookup={variableLookup}
             onUpsertVariable={(payload) => postToHost({ type: 'upsertVariable', ...payload })}
+            onOpenVariableEditor={handleOpenVariableEditor}
             onDisableSslAndRetry={() => {
               const updated: ApiRequest = {
                 ...request,
