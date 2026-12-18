@@ -119,4 +119,74 @@ describe('collectionRunner', () => {
     expect(summary.results[0].statusCode).toBeUndefined();
     expect(summary.results[0].error).toContain('missing signing key');
   });
+
+  it('respects folder auth=none override while sibling inherit folder still receives collection auth', async () => {
+    const repo = new LocalRepository(tmpDir, new MemorySecretStore());
+    await repo.init();
+
+    const col = await repo.createCollection('Folder Auth Runner');
+    await repo.updateCollectionSettings(col.id, {
+      auth: { type: 'bearer', bearer: { token: 'chain-token-99' } },
+      variables: [],
+    });
+
+    const noAuthFolder = await repo.createFolder(col.id, 'NoAuth');
+    await repo.updateFolderAuth(col.id, noAuthFolder.id, { type: 'none' });
+    const inheritFolder = await repo.createFolder(col.id, 'Inherit');
+
+    const reqNoAuth = createDefaultRequest('runner-noauth', 'Unauth Me');
+    reqNoAuth.url = `${baseUrl}/me`;
+    reqNoAuth.auth = { type: 'inherit' };
+
+    const reqInherit = createDefaultRequest('runner-inherit', 'Auth Me');
+    reqInherit.url = `${baseUrl}/me`;
+    reqInherit.auth = { type: 'inherit' };
+
+    await repo.saveRequestToCollection(col.id, reqNoAuth, noAuthFolder.id);
+    await repo.saveRequestToCollection(col.id, reqInherit, inheritFolder.id);
+
+    const summary = await runCollection({
+      repository: repo,
+      collectionId: col.id,
+      enableScripts: false,
+    });
+
+    expect(summary.results).toHaveLength(2);
+    expect(summary.results[0].statusCode).toBe(401);
+    expect(summary.results[1].statusCode).toBe(200);
+  });
+
+  it('captures responseBodyPreview/headers and supports filterRequestIds to re-run failed requests only', async () => {
+    const repo = new LocalRepository(tmpDir, new MemorySecretStore());
+    await repo.init();
+
+    const col = await repo.createCollection('Filter Runner');
+    const okReq = createDefaultRequest('f-ok', 'Login');
+    okReq.url = `${baseUrl}/login`;
+    const failReq = createDefaultRequest('f-fail', 'Unauthorized');
+    failReq.url = `${baseUrl}/me`;
+    failReq.testScript = `pm.test('is 200', () => pm.expect(pm.response.code).to.equal(200));`;
+
+    await repo.saveRequestToCollection(col.id, okReq);
+    await repo.saveRequestToCollection(col.id, failReq);
+
+    const fullRun = await runCollection({
+      repository: repo,
+      collectionId: col.id,
+      enableScripts: true,
+    });
+    expect(fullRun.results).toHaveLength(2);
+    expect(fullRun.results[0].responseBodyPreview).toContain('chain-token-99');
+    expect(fullRun.results[0].responseHeaders?.length).toBeGreaterThan(0);
+    expect(fullRun.results[1].failedTests).toBe(1);
+
+    const rerun = await runCollection({
+      repository: repo,
+      collectionId: col.id,
+      enableScripts: true,
+      filterRequestIds: [failReq.id],
+    });
+    expect(rerun.totalRequests).toBe(1);
+    expect(rerun.results.map((r) => r.requestId)).toEqual([failReq.id]);
+  });
 });
